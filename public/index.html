@@ -53,6 +53,19 @@
           >
 
           <div id="create-mode-actions" class="lobby-actions">
+            <div class="mode-picker-wrap">
+              <span class="field-label">Chế độ Nhân Vật (Roster Mode)</span>
+              <div id="lobby-mode-picker" class="mode-picker" role="radiogroup" aria-label="Roster Mode">
+                <button type="button" class="mode-option active" data-mode="novel" aria-checked="true">
+                  <span class="mode-option-title">📖 Truyện Gốc</span>
+                  <span class="mode-option-sub">8 Nhân vật Căn Nguyên</span>
+                </button>
+                <button type="button" class="mode-option" data-mode="anime" aria-checked="false">
+                  <span class="mode-option-title">⚡ Anime</span>
+                  <span class="mode-option-sub">8 Huyền thoại Anime</span>
+                </button>
+              </div>
+            </div>
             <button id="create-room-btn" class="btn-primary" type="button">
               Create Game Link
             </button>

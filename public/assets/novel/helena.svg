@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="helAura" cx="50%" cy="45%" r="52%">
+      <stop offset="0%" stop-color="#fff1f2" stop-opacity="0.98"/>
+      <stop offset="60%" stop-color="#fb7185" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#881337" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="helHair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fef3c7"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="56" fill="url(#helAura)" stroke="#fbbf24" stroke-width="4"/>
+  <!-- Queen Luminous Halo Crown -->
+  <ellipse cx="60" cy="22" rx="22" ry="6" fill="none" stroke="#fef08a" stroke-width="2.5" opacity="0.95"/>
+  <path d="M46 21 L52 13 L60 19 L68 13 L74 21" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Flowing Silver-Gold Hair Back -->
+  <path d="M32 45 C26 68 25 90 34 106 L86 106 C95 90 94 68 88 45 C82 22 38 22 32 45 Z" fill="url(#helHair)" stroke="#cbd5e1" stroke-width="1.2"/>
+  <!-- Dress / Royal Spirit Robe -->
+  <path d="M26 109 C30 85 44 77 60 77 C76 77 90 85 94 109 Z" fill="#fff1f2" stroke="#f43f5e" stroke-width="1.5"/>
+  <path d="M46 77 L60 95 L74 77" fill="none" stroke="#fbbf24" stroke-width="2"/>
+  <!-- Neck -->
+  <rect x="54" y="63" width="12" height="16" rx="4" fill="#ffe4d6"/>
+  <!-- Face -->
+  <path d="M41 42 C41 62 49 71 60 71 C71 71 79 62 79 42 C79 30 70 25 60 25 C50 25 41 30 41 42 Z" fill="#ffe4d6"/>
+  <!-- Serene Ruby-Gold Eyes -->
+  <ellipse cx="50" cy="48" rx="3.4" ry="2.8" fill="#be123c"/>
+  <ellipse cx="70" cy="48" rx="3.4" ry="2.8" fill="#be123c"/>
+  <circle cx="50" cy="47.5" r="1.4" fill="#fef08a"/>
+  <circle cx="70" cy="47.5" r="1.4" fill="#fef08a"/>
+  <path d="M45 43 Q50 41 54 43" fill="none" stroke="#9f1239" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M66 43 Q70 41 75 43" fill="none" stroke="#9f1239" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Gentle Smile -->
+  <path d="M55 61 Q60 64.5 65 61" fill="none" stroke="#be123c" stroke-width="1.7" stroke-linecap="round"/>
+  <!-- Front Bangs -->
+  <path d="M38 46 C40 28 52 22 60 24 C68 22 80 28 82 46 C75 34 65 31 60 36 C55 31 45 34 38 46 Z" fill="url(#helHair)"/>
+  <!-- Crimson Hoa Bỉ Ngạn (Red Spider Lily) Petals -->
+  <g stroke="#e11d48" stroke-width="2" fill="none" stroke-linecap="round">
+    <path d="M22 96 Q16 84 26 76"/>
+    <path d="M26 98 Q28 84 37 82"/>
+    <path d="M98 96 Q104 84 94 76"/>
+    <path d="M94 98 Q92 84 83 82"/>
+  </g>
+  <circle cx="25" cy="98" r="4" fill="#e11d48"/>
+  <circle cx="95" cy="98" r="4" fill="#e11d48"/>
+</svg>

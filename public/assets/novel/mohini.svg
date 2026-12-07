@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="mohAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fde68a" stop-opacity="0.92"/>
+      <stop offset="60%" stop-color="#b45309" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#451a03" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="mohHair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="56" fill="url(#mohAura)" stroke="#fbbf24" stroke-width="4"/>
+  <!-- Floating Earth Magic Rings (Pháo Đài Thiên Không) -->
+  <rect x="20" y="22" width="14" height="14" rx="2" fill="none" stroke="#fde68a" stroke-width="1.8" transform="rotate(20 27 29)"/>
+  <rect x="86" y="22" width="14" height="14" rx="2" fill="none" stroke="#fde68a" stroke-width="1.8" transform="rotate(-20 93 29)"/>
+  <!-- Flowing Amber Hair Back -->
+  <path d="M34 44 C28 66 28 88 36 104 L84 104 C92 88 92 66 86 44 C80 22 40 22 34 44 Z" fill="url(#mohHair)" stroke="#78350f" stroke-width="1.2"/>
+  <!-- Academy Robe -->
+  <path d="M25 110 C29 85 43 77 60 77 C77 77 91 85 95 110 Z" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <path d="M46 77 L60 95 L74 77" fill="#92400e"/>
+  <!-- Neck -->
+  <rect x="54" y="63" width="12" height="16" rx="4" fill="#fde4cf"/>
+  <!-- Face -->
+  <path d="M41 42 C41 62 49 71 60 71 C71 71 79 62 79 42 C79 30 70 25 60 25 C50 25 41 30 41 42 Z" fill="#fde4cf"/>
+  <!-- Warm Amber Eyes -->
+  <ellipse cx="50" cy="48" rx="3.4" ry="2.8" fill="#78350f"/>
+  <ellipse cx="70" cy="48" rx="3.4" ry="2.8" fill="#78350f"/>
+  <circle cx="50" cy="47.5" r="1.4" fill="#fde68a"/>
+  <circle cx="70" cy="47.5" r="1.4" fill="#fde68a"/>
+  <path d="M45 43 Q50 40.5 54 43" fill="none" stroke="#78350f" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M66 43 Q70 40.5 75 43" fill="none" stroke="#78350f" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Gentle Poised Smile -->
+  <path d="M54 60 Q60 65 66 60" fill="none" stroke="#9a3412" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Front Bangs -->
+  <path d="M38 46 C40 28 52 22 60 25 C68 22 80 28 82 46 C74 34 65 32 60 37 C55 32 46 34 38 46 Z" fill="url(#mohHair)"/>
+</svg>

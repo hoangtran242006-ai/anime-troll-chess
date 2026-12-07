@@ -313,6 +313,58 @@ button {
   gap: 0.75rem;
 }
 
+.mode-picker-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.mode-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+
+.mode-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.12rem;
+  padding: 0.58rem 0.75rem;
+  border-radius: 8px;
+  background: #1f1e1b;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-muted);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.mode-option:hover {
+  background: #2b2925;
+  color: var(--text-main);
+}
+
+.mode-option.active {
+  background: rgba(129, 182, 76, 0.16);
+  border-color: var(--accent-green);
+  color: var(--text-main);
+}
+
+.mode-option-title {
+  font-weight: 800;
+  font-size: 0.9rem;
+  line-height: 1.2;
+}
+
+.mode-option-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.mode-option.active .mode-option-sub {
+  color: #cbe6ad;
+}
+
 .lobby-divider {
   display: flex;
   align-items: center;
@@ -720,11 +772,60 @@ button {
   animation: shrineAura 1.2s ease-in-out infinite alternate;
 }
 
+/* Novel Spirit Units (Vengan & Mirror Clone) */
+.square.spirit-vengan .piece svg {
+  filter: drop-shadow(0 0 8px #10b981) drop-shadow(0 0 4px #065f46);
+}
+
+.square.spirit-vengan::before {
+  content: "";
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.38) 0%, rgba(6, 78, 59, 0.7) 72%, transparent 100%);
+  pointer-events: none;
+  z-index: 1;
+  animation: shrineAura 1.2s ease-in-out infinite alternate;
+}
+
+.square.spirit-clone .piece svg {
+  filter: drop-shadow(0 0 8px #a5b4fc) drop-shadow(0 0 4px #e2e8f0);
+}
+
+.square.spirit-clone::before {
+  content: "";
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(165, 180, 252, 0.38) 0%, rgba(49, 46, 129, 0.65) 72%, transparent 100%);
+  pointer-events: none;
+  z-index: 1;
+  animation: voidPulse 1.4s ease-in-out infinite alternate;
+}
+
+/* Silenced / Magic-Disrupted Piece */
+.square.silenced-piece .piece::after {
+  content: "封";
+  position: absolute;
+  bottom: -2px;
+  left: -2px;
+  z-index: 8;
+  font-size: 0.7rem;
+  font-weight: 900;
+  color: #67e8f9;
+  background: rgba(8, 51, 68, 0.9);
+  border: 1px solid #22d3ee;
+  border-radius: 4px;
+  padding: 0 3px;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
 @keyframes rouletteSpin {
   0% { transform: scale(0.95) rotate(-5deg); }
   100% { transform: scale(1.12) rotate(5deg); }
 }
-/* Gojo Infinity Shield */
+/* Protection Shields (Infinity / Phantom / Earth Dome / Mirror / Phi-Newton) */
 .square.infinity-shield .piece::before {
   content: "";
   position: absolute;
@@ -733,6 +834,32 @@ button {
   border: 3px solid #38bdf8;
   box-shadow: 0 0 16px #38bdf8, inset 0 0 12px rgba(168, 85, 247, 0.85);
   animation: infinityPulse 1.15s ease-in-out infinite;
+}
+
+.square.infinity-shield[data-shield-kind="phantom"] .piece {
+  opacity: 0.72;
+  filter: drop-shadow(0 0 10px #fb7185);
+}
+
+.square.infinity-shield[data-shield-kind="phantom"] .piece::before {
+  border-color: #fb7185;
+  border-style: dashed;
+  box-shadow: 0 0 16px rgba(251, 113, 133, 0.9), inset 0 0 12px rgba(255, 241, 242, 0.6);
+}
+
+.square.infinity-shield[data-shield-kind="earth_dome"] .piece::before {
+  border-color: #d97706;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.85), inset 0 0 12px rgba(146, 64, 14, 0.85);
+}
+
+.square.infinity-shield[data-shield-kind="mirror"] .piece::before {
+  border-color: #e2e8f0;
+  box-shadow: 0 0 16px #818cf8, inset 0 0 12px rgba(226, 232, 240, 0.8);
+}
+
+.square.infinity-shield[data-shield-kind="newton"] .piece::before {
+  border-color: #22d3ee;
+  box-shadow: 0 0 16px #06b6d4, inset 0 0 12px rgba(15, 23, 42, 0.85);
 }
 
 /* Targeting Preview */
@@ -794,6 +921,40 @@ button {
   letter-spacing: 0.2em;
   color: rgba(224, 242, 254, 0.78);
   text-shadow: 0 0 14px #38bdf8;
+}
+
+.domain-box.antimagic {
+  background:
+    repeating-linear-gradient(45deg, rgba(6, 182, 212, 0.08) 0px, rgba(6, 182, 212, 0.08) 6px, transparent 6px, transparent 14px),
+    radial-gradient(circle at 50% 50%, rgba(34, 211, 238, 0.22) 0%, rgba(8, 51, 68, 0.62) 100%);
+  border: 2px dashed rgba(34, 211, 238, 0.9);
+  box-shadow: inset 0 0 24px rgba(8, 145, 178, 0.6), 0 0 16px rgba(34, 211, 238, 0.45);
+}
+
+.domain-box.antimagic::before {
+  content: "NHIỄU LOẠN";
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: rgba(165, 243, 252, 0.85);
+  text-shadow: 0 0 10px #06b6d4;
+}
+
+.domain-box.bingan {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(244, 63, 94, 0.26) 0%, rgba(136, 19, 55, 0.68) 70%, rgba(24, 9, 18, 0.82) 100%);
+  border: 2px solid rgba(251, 113, 133, 0.92);
+  box-shadow: inset 0 0 26px rgba(225, 29, 72, 0.65), 0 0 18px rgba(244, 63, 94, 0.5);
+  animation: shrineAura 1.5s ease-in-out infinite alternate;
+}
+
+.domain-box.bingan::before {
+  content: "BỈ NGẠN";
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: rgba(255, 228, 230, 0.85);
+  text-shadow: 0 0 12px #f43f5e;
 }
 
 .domain-turns-tag {
@@ -953,6 +1114,41 @@ button {
   font-size: 0.82rem;
   color: #e9d5ff;
   font-weight: 700;
+}
+
+.action-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.22rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.btn-mode-pill {
+  min-block-size: 32px;
+  padding: 0.26rem 0.65rem;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.btn-mode-pill:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.btn-mode-pill.active {
+  background: var(--accent-green);
+  color: #fff;
+}
+
+.btn-mode-pill.locked:not(.active) {
+  opacity: 0.55;
 }
 
 /* Sidebar */

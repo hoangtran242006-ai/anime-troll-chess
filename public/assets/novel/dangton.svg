@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="dtAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#1e293b" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#09090b" stop-opacity="1"/>
+    </radialGradient>
+  </defs>
+  <circle cx="60" cy="60" r="56" fill="url(#dtAura)" stroke="#38bdf8" stroke-width="4"/>
+  <!-- Flying Crow Silhouettes -->
+  <path d="M18 38 Q25 32 31 39 Q36 33 42 38 Q35 41 31 44 Q25 41 18 38 Z" fill="#09090b" stroke="#38bdf8" stroke-width="0.9"/>
+  <path d="M80 28 Q86 23 91 29 Q96 24 102 28 Q96 31 91 34 Q86 31 80 28 Z" fill="#09090b" stroke="#38bdf8" stroke-width="0.9"/>
+  <!-- Dark Ninja Cloak (Hội Quạ Đen) -->
+  <path d="M20 110 C24 83 39 74 60 74 C81 74 96 83 100 110 Z" fill="#09090b" stroke="#334155" stroke-width="1.5"/>
+  <path d="M40 76 L60 94 L80 76" fill="none" stroke="#38bdf8" stroke-width="1.6"/>
+  <!-- Neck -->
+  <rect x="53" y="62" width="14" height="16" rx="4" fill="#f4d1b5"/>
+  <!-- Face -->
+  <path d="M40 42 C40 62 48 72 60 72 C72 72 80 62 80 42 C80 28 71 23 60 23 C49 23 40 28 40 42 Z" fill="#f4d1b5"/>
+  <!-- Smirk visible under Half Black Crow Mask -->
+  <path d="M53 62 Q61 65 69 59" fill="none" stroke="#7c2d12" stroke-width="2" stroke-linecap="round"/>
+  <!-- Tilted Black Crow Mask (Mặt Nạ Quạ Đen) covering upper-left face -->
+  <path d="M35 39 Q55 34 78 40 L74 56 L58 63 L39 54 Z" fill="#09090b" stroke="#475569" stroke-width="1.4"/>
+  <!-- Sharp Crow Beak Ridge -->
+  <polygon points="51,48 63,52 54,60" fill="#18181b" stroke="#38bdf8" stroke-width="1"/>
+  <!-- Glowing Red/Cyan Eye Slits -->
+  <ellipse cx="48" cy="46" rx="4" ry="1.8" fill="#ef4444"/>
+  <ellipse cx="70" cy="47" rx="3.4" ry="2.2" fill="#0f172a"/>
+  <circle cx="70" cy="47" r="1.4" fill="#38bdf8"/>
+  <!-- Angular Black Hair -->
+  <path d="M35 44 L31 27 L45 24 L57 12 L68 23 L83 18 L88 33 L82 44 C76 32 66 28 59 32 C51 28 41 33 35 44 Z" fill="#09090b" stroke="#334155" stroke-width="1"/>
+</svg>

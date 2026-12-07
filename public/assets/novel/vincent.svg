@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="vinAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.9"/>
+      <stop offset="55%" stop-color="#0284c7" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#082f49" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="vinHair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f0f9ff"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="56" fill="url(#vinAura)" stroke="#38bdf8" stroke-width="4"/>
+  <!-- Frost Crystal Shards -->
+  <polygon points="20,40 27,26 30,42" fill="#e0f2fe" opacity="0.85"/>
+  <polygon points="100,40 93,26 90,42" fill="#e0f2fe" opacity="0.85"/>
+  <polygon points="15,65 24,55 26,69" fill="#7dd3fc" opacity="0.75"/>
+  <!-- Curved White Serpent Spirit-Bone Blade (Xương Tinh Linh Bạch Xà) -->
+  <path d="M88 104 Q108 66 96 22 Q92 48 82 88 Z" fill="#f8fafc" stroke="#38bdf8" stroke-width="1.6"/>
+  <!-- Aristocratic Ethans Coat -->
+  <path d="M22 110 C25 84 40 75 60 75 C80 75 95 84 98 110 Z" fill="#0c4a6e"/>
+  <path d="M40 75 L60 95 L80 75 L74 68 L46 68 Z" fill="#e0f2fe" stroke="#38bdf8" stroke-width="1.4"/>
+  <!-- Neck -->
+  <rect x="53" y="62" width="14" height="16" rx="4" fill="#fce7d6"/>
+  <!-- Face -->
+  <path d="M40 42 C40 62 48 72 60 72 C72 72 80 62 80 42 C80 28 71 23 60 23 C49 23 40 28 40 42 Z" fill="#fce7d6"/>
+  <!-- Piercing Ice-Blue Eyes -->
+  <path d="M43 43 L54 46" stroke="#0369a1" stroke-width="2" stroke-linecap="round"/>
+  <path d="M77 43 L66 46" stroke="#0369a1" stroke-width="2" stroke-linecap="round"/>
+  <ellipse cx="49.5" cy="48" rx="3.6" ry="2.2" fill="#0284c7"/>
+  <ellipse cx="70.5" cy="48" rx="3.6" ry="2.2" fill="#0284c7"/>
+  <circle cx="49.5" cy="48" r="1.4" fill="#ffffff"/>
+  <circle cx="70.5" cy="48" r="1.4" fill="#ffffff"/>
+  <!-- Cold Stoic Mouth -->
+  <path d="M54 62 L66 61" stroke="#9a6b53" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Silver-Blue Swept Hair -->
+  <path d="M35 45 L30 27 L43 26 L47 14 L60 22 L73 14 L77 26 L90 27 L85 45 C78 32 67 28 60 32 C53 28 42 32 35 45 Z" fill="url(#vinHair)" stroke="#38bdf8" stroke-width="1"/>
+  <path d="M55 29 L59 47" stroke="#bae6fd" stroke-width="2.2" stroke-linecap="round"/>
+</svg>
