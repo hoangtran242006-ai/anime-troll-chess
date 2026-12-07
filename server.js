@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT || 3000;
-const INITIAL_TIME_MS = 5 * 60 * 1000; // 5:00 Blitz
+const INITIAL_TIME_MS = 5 * 60 * 1000;
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const PIECE_TO_CHAR = {
@@ -18,6 +18,21 @@ const PIECE_TO_CHAR = {
   n: 'dio',
   b: 'sukuna',
   p: 'saitama'
+};
+
+// Cooldowns in FULL player turns (decremented each time that player completes a turn)
+const SKILL_COOLDOWNS = {
+  gojo_infinity: 4,
+  gojo_purple: 3,
+  gojo_void: 4,
+  dio_zawarudo: 4,
+  dio_roadroller: 3,
+  dio_knives: 2,
+  sukuna_shrine: 4,
+  sukuna_dismantle: 2,
+  sukuna_fuga: 4,
+  saitama_serious_punch: 2,
+  saitama_flip: 4
 };
 
 const app = express();
@@ -38,14 +53,92 @@ function randomId(bytes = 4) {
 }
 
 function squareToRC(sq) {
-  const file = FILES.indexOf(sq[0]);
-  const rank = Number(sq[1]);
-  return { r: 8 - rank, c: file };
+  return { r: 8 - Number(sq[1]), c: FILES.indexOf(sq[0]) };
 }
 
 function rcToSquare(r, c) {
   if (r < 0 || r > 7 || c < 0 || c > 7) return null;
   return `${FILES[c]}${8 - r}`;
+}
+
+function chebyshevDist(sqA, sqB) {
+  const a = squareToRC(sqA);
+  const b = squareToRC(sqB);
+  return Math.max(Math.abs(a.r - b.r), Math.abs(a.c - b.c));
+}
+
+function get3x3CenteredSquares(centerSq) {
+  const { r, c } = squareToRC(centerSq);
+  const out = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const sq = rcToSquare(r + dr, c + dc);
+      if (sq) out.push(sq);
+    }
+  }
+  return out;
+}
+
+function getCrossSquares(centerSq) {
+  const { r, c } = squareToRC(centerSq);
+  const offsets = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]];
+  return offsets.map(([dr, dc]) => rcToSquare(r + dr, c + dc)).filter(Boolean);
+}
+
+function buildRayFromSource(sourceSq, targetSq, allowDiagonal, maxSteps = 7) {
+  const s = squareToRC(sourceSq);
+  const t = squareToRC(targetSq);
+  const drRaw = t.r - s.r;
+  const dcRaw = t.c - s.c;
+  if (drRaw === 0 && dcRaw === 0) return [];
+
+  let dr = 0;
+  let dc = 0;
+  if (allowDiagonal) {
+    if (Math.abs(drRaw) !== Math.abs(dcRaw)) return [];
+    dr = Math.sign(drRaw);
+    dc = Math.sign(dcRaw);
+  } else {
+    if (drRaw !== 0 && dcRaw !== 0) {
+      if (Math.abs(drRaw) >= Math.abs(dcRaw)) {
+        dr = Math.sign(drRaw);
+      } else {
+        dc = Math.sign(dcRaw);
+      }
+    } else {
+      dr = Math.sign(drRaw);
+      dc = Math.sign(dcRaw);
+    }
+  }
+
+  const ray = [];
+  for (let step = 1; step <= maxSteps; step++) {
+    const sq = rcToSquare(s.r + dr * step, s.c + dc * step);
+    if (!sq) break;
+    ray.push(sq);
+  }
+  return ray;
+}
+
+function build2x2Squares(anchorSq) {
+  const { r, c } = squareToRC(anchorSq);
+  const clampedR = Math.min(Math.max(r, 0), 6);
+  const clampedC = Math.min(Math.max(c, 0), 6);
+  const squares = [];
+  for (let dr = 0; dr < 2; dr++) {
+    for (let dc = 0; dc < 2; dc++) {
+      squares.push(rcToSquare(clampedR + dr, clampedC + dc));
+    }
+  }
+  return { squares, topLeft: rcToSquare(clampedR, clampedC) };
+}
+
+function build3x3ClampedSquares(anchorSq) {
+  const { r, c } = squareToRC(anchorSq);
+  const clampedR = Math.min(Math.max(r, 1), 6);
+  const clampedC = Math.min(Math.max(c, 1), 6);
+  const centerSq = rcToSquare(clampedR, clampedC);
+  return { squares: get3x3CenteredSquares(centerSq), centerSq };
 }
 
 function buildFenFromBoard(board, turn, origFen, halfmove = 0, fullmove = 1) {
@@ -89,11 +182,10 @@ function buildFenFromBoard(board, turn, origFen, halfmove = 0, fullmove = 1) {
 function getPieceAt(chess, sq) {
   if (!sq || sq.length !== 2) return null;
   const { r, c } = squareToRC(sq);
-  const b = chess.board();
-  return b[r]?.[c] || null;
+  return chess.board()[r]?.[c] || null;
 }
 
-function findNearestEmptySquare(board, r, c, allowPawnRanksOnly = false) {
+function findNearestEmptySquare(board, r, c, allowPawnRanksOnly = false, forbiddenSet = null) {
   const candidates = [];
   for (let dr = -2; dr <= 2; dr++) {
     for (let dc = -2; dc <= 2; dc++) {
@@ -102,6 +194,8 @@ function findNearestEmptySquare(board, r, c, allowPawnRanksOnly = false) {
       const nc = c + dc;
       if (nr < 0 || nr > 7 || nc < 0 || nc > 7) continue;
       if (allowPawnRanksOnly && (nr === 0 || nr === 7)) continue;
+      const sq = rcToSquare(nr, nc);
+      if (forbiddenSet && forbiddenSet.has(sq)) continue;
       if (!board[nr][nc]) {
         candidates.push({ r: nr, c: nc, dist: Math.abs(dr) + Math.abs(dc) });
       }
@@ -114,6 +208,8 @@ function findNearestEmptySquare(board, r, c, allowPawnRanksOnly = false) {
   for (let nr = 0; nr < 8; nr++) {
     if (allowPawnRanksOnly && (nr === 0 || nr === 7)) continue;
     for (let nc = 0; nc < 8; nc++) {
+      const sq = rcToSquare(nr, nc);
+      if (forbiddenSet && forbiddenSet.has(sq)) continue;
       if (!board[nr][nc]) return { r: nr, c: nc };
     }
   }
@@ -152,8 +248,21 @@ function computeMaterial(chess) {
   };
 }
 
-function syncAwakenedWithBoard(room) {
+function findAwakenedSquareById(room, pieceId) {
+  for (const [sq, info] of Object.entries(room.awakenedSquares)) {
+    if (info.id === pieceId) return sq;
+  }
+  return null;
+}
+
+/**
+ * Keeps awakened pieces, Infinity shields, and CASTER-FOLLOWING DOMAINS 100% synced with the board!
+ * If a domain's caster (Sukuna or Gojo) moves, the domain moves with them.
+ * If the caster is captured/destroyed, the domain immediately collapses!
+ */
+function syncEntitiesWithBoard(room) {
   const board = room.chess.board();
+
   for (const [sq, info] of Object.entries(room.awakenedSquares)) {
     const { r, c } = squareToRC(sq);
     const cell = board[r]?.[c];
@@ -161,6 +270,7 @@ function syncAwakenedWithBoard(room) {
       delete room.awakenedSquares[sq];
     }
   }
+
   for (const [sq, shield] of Object.entries(room.effects.infinityShields)) {
     const { r, c } = squareToRC(sq);
     const cell = board[r]?.[c];
@@ -168,6 +278,33 @@ function syncAwakenedWithBoard(room) {
       delete room.effects.infinityShields[sq];
     }
   }
+
+  // Update domains so each domain follows its caster piece or collapses if caster died
+  const survivingDomains = [];
+  for (const dom of room.effects.domains) {
+    if (dom.turnsLeft <= 0) continue;
+    const casterSq = findAwakenedSquareById(room, dom.casterId);
+    if (!casterSq) continue; // Caster was captured -> Domain shatters!
+    dom.centerSquare = casterSq;
+    dom.squares = get3x3CenteredSquares(casterSq);
+    survivingDomains.push(dom);
+  }
+  room.effects.domains = survivingDomains;
+
+  // Compute stunned squares from all active Gojo Unlimited Void domains
+  const stunned = {};
+  for (const dom of room.effects.domains) {
+    if (dom.type !== 'void') continue;
+    const enemyColor = dom.owner === 'w' ? 'b' : 'w';
+    for (const sq of dom.squares) {
+      const { r, c } = squareToRC(sq);
+      const cell = board[r]?.[c];
+      if (cell && cell.color === enemyColor && cell.type !== 'k') {
+        stunned[sq] = true;
+      }
+    }
+  }
+  room.effects.stunnedSquares = stunned;
 }
 
 function remapAwakenedAndShields(room, destroyedList = [], movedList = []) {
@@ -192,35 +329,113 @@ function remapAwakenedAndShields(room, destroyedList = [], movedList = []) {
     Object.assign(room.awakenedSquares, awkSnap);
     Object.assign(room.effects.infinityShields, shieldSnap);
   }
-  syncAwakenedWithBoard(room);
+  syncEntitiesWithBoard(room);
 }
 
-function isProtectedByEnemyInfinity(room, square, moverColor) {
+function isProtectedByEnemyInfinity(room, square, attackerColor) {
   const shield = room.effects.infinityShields[square];
-  return Boolean(shield && shield.turnsLeft > 0 && shield.color !== moverColor);
+  return Boolean(shield && shield.turnsLeft > 0 && shield.color !== attackerColor);
 }
 
+function isOwnKingInCheckAfterBoard(board, color, origFen) {
+  try {
+    const probe = new Chess();
+    const fen = buildFenFromBoard(board, color, origFen, 0, 1);
+    probe.load(fen, { skipValidation: true });
+    return probe.inCheck();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Generates legal chess moves PLUS empowered mobility for awakened Anime pieces,
+ * while enforcing Unlimited Void stuns & Gojo Infinity blocks.
+ */
 function getLegalMoves(room) {
+  syncEntitiesWithBoard(room);
+  const turn = room.chess.turn();
+  const stunned = room.effects.stunnedSquares || {};
   let raw = [];
   try {
     raw = room.chess.moves({ verbose: true });
   } catch {
     raw = [];
   }
-  const turn = room.chess.turn();
-  return raw.filter((m) => {
+
+  const legal = raw.filter((m) => {
+    if (stunned[m.from]) return false;
     const target = getPieceAt(room.chess, m.to);
     if (target && target.type === 'k') return false;
     if (isProtectedByEnemyInfinity(room, m.to, turn)) return false;
     return true;
   });
+
+  // Add Empowered Anime Piece Extra Mobility (makes awakened pieces genuinely strong between cooldowns!)
+  const existingPairs = new Set(legal.map((m) => `${m.from}_${m.to}`));
+  const board = room.chess.board();
+  const origFen = room.chess.fen();
+
+  for (const [sq, awk] of Object.entries(room.awakenedSquares)) {
+    if (awk.color !== turn) continue;
+    if (stunned[sq]) continue;
+
+    const { r, c } = squareToRC(sq);
+    const piece = board[r]?.[c];
+    if (!piece) continue;
+
+    let extraOffsets = [];
+    if (awk.charKey === 'gojo') {
+      // Gojo (Rook): +1 diagonal Limitless step
+      extraOffsets = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+    } else if (awk.charKey === 'dio' || awk.charKey === 'sukuna' || awk.charKey === 'saitama') {
+      // DIO (Knight), Sukuna (Bishop), Saitama (Pawn): +1 orthogonal dash step
+      extraOffsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    }
+
+    for (const [dr, dc] of extraOffsets) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nr > 7 || nc < 0 || nc > 7) continue;
+      // Keep Saitama Pawn off rank 1 / rank 8 on custom side-steps to preserve valid FEN
+      if (piece.type === 'p' && (nr === 0 || nr === 7)) continue;
+
+      const toSq = rcToSquare(nr, nc);
+      const pairKey = `${sq}_${toSq}`;
+      if (existingPairs.has(pairKey)) continue;
+
+      const dest = board[nr][nc];
+      if (dest && dest.color === turn) continue;
+      if (dest && dest.type === 'k') continue;
+      if (isProtectedByEnemyInfinity(room, toSq, turn)) continue;
+
+      // Verify moving doesn't leave own King in check
+      const cloneBoard = board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
+      cloneBoard[nr][nc] = cloneBoard[r][c];
+      cloneBoard[r][c] = null;
+      if (isOwnKingInCheckAfterBoard(cloneBoard, turn, origFen)) continue;
+
+      existingPairs.add(pairKey);
+      legal.push({
+        color: turn,
+        from: sq,
+        to: toSq,
+        piece: piece.type,
+        captured: dest ? dest.type : undefined,
+        empowered: true
+      });
+    }
+  }
+
+  return legal;
 }
 
 function createFreshEffects() {
   return {
     infinityShields: {}, // { [sq]: { color, turnsLeft } }
     zaWarudo: null, // null | { color, movesLeft, sourceSquare }
-    shrines: { w: null, b: null }, // { owner, squares, anchor, turnsLeft }
+    domains: [], // [{ id, type: 'shrine'|'void', owner, casterId, centerSquare, squares, turnsLeft }]
+    stunnedSquares: {}, // derived map { [sq]: true }
     scorched: null // null | { squares, turnsLeft }
   };
 }
@@ -304,7 +519,7 @@ function safeInCheck(chess) {
 
 function serializeState(room, forColor) {
   updateClocks(room);
-  syncAwakenedWithBoard(room);
+  syncEntitiesWithBoard(room);
   const material = computeMaterial(room.chess);
 
   return {
@@ -348,21 +563,24 @@ function emitRoomState(room) {
   }
 }
 
-function applyShrineTraps(room) {
+/**
+ * Triggers Sukuna Malevolent Shrine Sure-Hit slashes (bypasses Gojo Infinity per JJK canon!).
+ */
+function applyShrineDomains(room) {
+  syncEntitiesWithBoard(room);
   const board = room.chess.board();
   const allSlashed = [];
 
-  for (const ownerColor of ['w', 'b']) {
-    const shrine = room.effects.shrines[ownerColor];
-    if (!shrine || shrine.turnsLeft <= 0) continue;
-    const victimColor = ownerColor === 'w' ? 'b' : 'w';
+  for (const dom of room.effects.domains) {
+    if (dom.type !== 'shrine' || dom.turnsLeft <= 0) continue;
+    const victimColor = dom.owner === 'w' ? 'b' : 'w';
 
-    for (const sq of shrine.squares) {
+    for (const sq of dom.squares) {
       const { r, c } = squareToRC(sq);
       const piece = board[r]?.[c];
       if (piece && piece.color === victimColor && piece.type !== 'k') {
         board[r][c] = null;
-        allSlashed.push({ square: sq, type: piece.type, color: piece.color, ownerColor });
+        allSlashed.push({ square: sq, type: piece.type, color: piece.color, ownerColor: dom.owner });
       }
     }
   }
@@ -381,19 +599,46 @@ function applyShrineTraps(room) {
   return allSlashed;
 }
 
-function checkPostMoveEndConditions(room) {
+function tickDownEffectsForMover(room, actingColor) {
+  // Decrement skill cooldowns for pieces owned by actingColor
+  for (const info of Object.values(room.awakenedSquares)) {
+    if (info.color !== actingColor) continue;
+    for (const [k, v] of Object.entries(info.cooldowns || {})) {
+      if (v <= 1) delete info.cooldowns[k];
+      else info.cooldowns[k] = v - 1;
+    }
+  }
+
+  // Decrement Infinity shields, Domains, and Scorched marks every half-move
+  for (const [sq, shield] of Object.entries(room.effects.infinityShields)) {
+    shield.turnsLeft -= 1;
+    if (shield.turnsLeft <= 0) delete room.effects.infinityShields[sq];
+  }
+  for (const dom of room.effects.domains) {
+    dom.turnsLeft -= 1;
+  }
+  room.effects.domains = room.effects.domains.filter((d) => d.turnsLeft > 0);
+
+  if (room.effects.scorched) {
+    room.effects.scorched.turnsLeft -= 1;
+    if (room.effects.scorched.turnsLeft <= 0) room.effects.scorched = null;
+  }
+}
+
+function checkPostActionEndConditions(room) {
   if (room.status !== 'playing') return;
   try {
-    if (room.chess.isCheckmate()) {
-      room.status = 'finished';
-      room.winner = room.chess.turn() === 'w' ? 'b' : 'w';
-      room.endReason = 'checkmate';
-      return;
-    }
-    if (room.chess.isStalemate()) {
-      room.status = 'finished';
-      room.winner = 'draw';
-      room.endReason = 'stalemate';
+    const legal = getLegalMoves(room);
+    if (legal.length === 0) {
+      if (safeInCheck(room.chess)) {
+        room.status = 'finished';
+        room.winner = room.chess.turn() === 'w' ? 'b' : 'w';
+        room.endReason = 'checkmate';
+      } else {
+        room.status = 'finished';
+        room.winner = 'draw';
+        room.endReason = 'stalemate';
+      }
       return;
     }
     if (room.chess.isInsufficientMaterial()) {
@@ -402,55 +647,70 @@ function checkPostMoveEndConditions(room) {
       room.endReason = 'insufficient';
     }
   } catch {
-    // Custom post-skill positions ignore standard draw heuristics safely
+    // safe ignore
   }
 }
 
-function checkTurnEffectsDecay(room) {
-  for (const [sq, shield] of Object.entries(room.effects.infinityShields)) {
-    shield.turnsLeft -= 1;
-    if (shield.turnsLeft <= 0) delete room.effects.infinityShields[sq];
-  }
-  for (const owner of ['w', 'b']) {
-    if (room.effects.shrines[owner]) {
-      room.effects.shrines[owner].turnsLeft -= 1;
-      if (room.effects.shrines[owner].turnsLeft <= 0) {
-        room.effects.shrines[owner] = null;
+/**
+ * Advances the turn cleanly after ANY move or Anime Skill (since skills count as 1 move!).
+ * Respects DIO's ZA WARUDO 2-action window.
+ */
+function finalizeTurnAfterAction(room, actingColor, skipTurnFlip = false) {
+  let timeResumed = false;
+
+  if (!skipTurnFlip) {
+    if (room.effects.zaWarudo && room.effects.zaWarudo.color === actingColor) {
+      room.effects.zaWarudo.movesLeft -= 1;
+      if (room.effects.zaWarudo.movesLeft > 0) {
+        // Keep active turn on DIO's side for the 2nd stopped-time action
+        const sameTurnFen = buildFenFromBoard(
+          room.chess.board(),
+          actingColor,
+          room.chess.fen(),
+          0,
+          room.chess.moveNumber()
+        );
+        room.chess.load(sameTurnFen, { skipValidation: true });
+      } else {
+        room.effects.zaWarudo = null;
+        timeResumed = true;
+        const nextTurn = actingColor === 'w' ? 'b' : 'w';
+        const nextFen = buildFenFromBoard(
+          room.chess.board(),
+          nextTurn,
+          room.chess.fen(),
+          0,
+          room.chess.moveNumber() + (actingColor === 'b' ? 1 : 0)
+        );
+        room.chess.load(nextFen, { skipValidation: true });
       }
+    } else if (room.chess.turn() === actingColor) {
+      // Flip turn after skill cast (or custom empowered move)
+      const nextTurn = actingColor === 'w' ? 'b' : 'w';
+      const nextFen = buildFenFromBoard(
+        room.chess.board(),
+        nextTurn,
+        room.chess.fen(),
+        0,
+        room.chess.moveNumber() + (actingColor === 'b' ? 1 : 0)
+      );
+      room.chess.load(nextFen, { skipValidation: true });
     }
   }
-  if (room.effects.scorched) {
-    room.effects.scorched.turnsLeft -= 1;
-    if (room.effects.scorched.turnsLeft <= 0) {
-      room.effects.scorched = null;
-    }
-  }
-}
 
-function build2x2Squares(anchorSq) {
-  const { r, c } = squareToRC(anchorSq);
-  const clampedR = Math.min(Math.max(r, 0), 6);
-  const clampedC = Math.min(Math.max(c, 0), 6);
-  const squares = [];
-  for (let dr = 0; dr < 2; dr++) {
-    for (let dc = 0; dc < 2; dc++) {
-      squares.push(rcToSquare(clampedR + dr, clampedC + dc));
-    }
+  // Apply Malevolent Shrine domain auto-slashes (including after Sukuna moves!)
+  const slashed = applyShrineDomains(room);
+  if (slashed.length > 0) {
+    io.to(room.id).emit('troll:shrine_slash', { slashed });
   }
-  return { squares, topLeft: rcToSquare(clampedR, clampedC) };
-}
 
-function build4x4Squares(anchorSq) {
-  const { r, c } = squareToRC(anchorSq);
-  const clampedR = Math.min(Math.max(r, 0), 4);
-  const clampedC = Math.min(Math.max(c, 0), 4);
-  const squares = [];
-  for (let dr = 0; dr < 4; dr++) {
-    for (let dc = 0; dc < 4; dc++) {
-      squares.push(rcToSquare(clampedR + dr, clampedC + dc));
-    }
+  tickDownEffectsForMover(room, actingColor);
+  syncEntitiesWithBoard(room);
+  checkPostActionEndConditions(room);
+
+  if (timeResumed) {
+    io.to(room.id).emit('troll:time_resume', {});
   }
-  return { squares, topLeft: rcToSquare(clampedR, clampedC) };
 }
 
 io.on('connection', (socket) => {
@@ -524,16 +784,20 @@ io.on('connection', (socket) => {
       return cb?.({ ok: false, error: 'Time is stopped!' });
     }
 
+    if (room.effects.stunnedSquares?.[from]) {
+      return cb?.({ ok: false, error: 'Quân này đang bị choáng bởi Vô Lượng Không Xứ!' });
+    }
+
     if (isProtectedByEnemyInfinity(room, to, playerColor)) {
       io.to(room.id).emit('troll:infinity_block', { square: to, attackerSquare: from });
       return cb?.({ ok: false, error: 'Blocked by Gojo Infinity!' });
     }
 
-    const targetPiece = getPieceAt(room.chess, to);
     const legal = getLegalMoves(room);
-    const isNormalLegal = legal.some((m) => m.from === from && m.to === to);
+    const matchedMove = legal.find((m) => m.from === from && m.to === to);
+    const targetPiece = getPieceAt(room.chess, to);
 
-    if (!isNormalLegal) {
+    if (!matchedMove) {
       // Allow K.O. of exposed enemy King during ZA WARUDO extra move
       if (
         room.effects.zaWarudo &&
@@ -559,6 +823,53 @@ io.on('connection', (socket) => {
       return cb?.({ ok: false, error: 'Illegal move.' });
     }
 
+    if (matchedMove.empowered) {
+      // Execute Empowered Anime Piece Step cleanly on the board
+      const board = room.chess.board();
+      const s = squareToRC(from);
+      const t = squareToRC(to);
+      const movingPiece = board[s.r][s.c];
+      const captured = board[t.r][t.c];
+      board[t.r][t.c] = movingPiece;
+      board[s.r][s.c] = null;
+
+      const nextTurn = playerColor === 'w' ? 'b' : 'w';
+      const nextFen = buildFenFromBoard(
+        board,
+        nextTurn,
+        room.chess.fen(),
+        0,
+        room.chess.moveNumber() + (playerColor === 'b' ? 1 : 0)
+      );
+      room.chess.load(nextFen, { skipValidation: true });
+
+      delete room.awakenedSquares[to];
+      delete room.effects.infinityShields[to];
+      if (room.awakenedSquares[from]) {
+        room.awakenedSquares[to] = room.awakenedSquares[from];
+        delete room.awakenedSquares[from];
+      }
+      if (room.effects.infinityShields[from]) {
+        room.effects.infinityShields[to] = room.effects.infinityShields[from];
+        delete room.effects.infinityShields[from];
+      }
+
+      const awk = room.awakenedSquares[to];
+      const label = awk ? awk.charKey.toUpperCase() : movingPiece.type.toUpperCase();
+      room.lastMove = { from, to };
+      room.moveHistory.push({
+        san: `⚡${label}${captured ? 'x' : ''}${to}`,
+        color: playerColor,
+        from,
+        to
+      });
+
+      finalizeTurnAfterAction(room, playerColor, false);
+      emitRoomState(room);
+      return cb?.({ ok: true });
+    }
+
+    // Standard chess.js move
     let moveObj;
     try {
       moveObj = room.chess.move({ from, to, promotion: promotion || 'q' });
@@ -567,7 +878,6 @@ io.on('connection', (socket) => {
     }
     if (!moveObj) return cb?.({ ok: false, error: 'Illegal move.' });
 
-    // Update awakenedSquares & infinityShields for this move (including en-passant & castling)
     if (moveObj.flags.includes('e')) {
       const epSq = `${moveObj.to[0]}${moveObj.from[1]}`;
       delete room.awakenedSquares[epSq];
@@ -585,7 +895,6 @@ io.on('connection', (socket) => {
       delete room.effects.infinityShields[moveObj.from];
     }
 
-    // Castling rook transfer
     if (moveObj.flags.includes('k')) {
       const rFrom = moveObj.color === 'w' ? 'h1' : 'h8';
       const rTo = moveObj.color === 'w' ? 'f1' : 'f8';
@@ -618,39 +927,7 @@ io.on('connection', (socket) => {
       to: moveObj.to
     });
 
-    // ZA WARUDO consecutive double move handling
-    let timeResumed = false;
-    if (room.effects.zaWarudo && room.effects.zaWarudo.color === playerColor) {
-      room.effects.zaWarudo.movesLeft -= 1;
-      if (room.effects.zaWarudo.movesLeft > 0) {
-        const nextFen = buildFenFromBoard(
-          room.chess.board(),
-          playerColor,
-          room.chess.fen(),
-          0,
-          room.chess.moveNumber()
-        );
-        room.chess.load(nextFen, { skipValidation: true });
-      } else {
-        room.effects.zaWarudo = null;
-        timeResumed = true;
-      }
-    }
-
-    // Apply Malevolent Shrine domain slashes
-    const slashed = applyShrineTraps(room);
-    if (slashed.length > 0) {
-      io.to(room.id).emit('troll:shrine_slash', { slashed });
-    }
-
-    checkTurnEffectsDecay(room);
-    syncAwakenedWithBoard(room);
-    checkPostMoveEndConditions(room);
-
-    if (timeResumed) {
-      io.to(room.id).emit('troll:time_resume', {});
-    }
-
+    finalizeTurnAfterAction(room, playerColor, false);
     emitRoomState(room);
     cb?.({ ok: true, move: moveObj });
   });
@@ -674,13 +951,19 @@ io.on('connection', (socket) => {
     emitRoomState(room);
   });
 
-  // === INDIVIDUAL PIECE AWAKENING (HOST & GUEST) ===
+  // === INDIVIDUAL PIECE AWAKENING (FREE ON YOUR OWN TURN) ===
   socket.on('troll:awaken_piece', ({ square }, cb) => {
     const room = rooms.get(socket.data.roomId);
     const playerColor = socket.data.color;
     if (!room || !playerColor) return cb?.({ ok: false, error: 'Not in room.' });
     if (room.status !== 'playing') {
       return cb?.({ ok: false, error: 'Chờ đối thủ vào phòng trước khi biến hình!' });
+    }
+    if (room.chess.turn() !== playerColor) {
+      return cb?.({ ok: false, error: 'Chỉ có thể Biến Hình trong lượt đi của bạn!' });
+    }
+    if (room.effects.stunnedSquares?.[square]) {
+      return cb?.({ ok: false, error: 'Quân này đang bị choáng bởi Vô Lượng Không Xứ!' });
     }
 
     const piece = getPieceAt(room.chess, square);
@@ -696,9 +979,11 @@ io.on('connection', (socket) => {
     }
 
     room.awakenedSquares[square] = {
+      id: randomId(4),
       color: playerColor,
       charKey,
-      baseType: piece.type
+      baseType: piece.type,
+      cooldowns: {}
     };
 
     io.to(room.id).emit('troll:skill', {
@@ -712,60 +997,84 @@ io.on('connection', (socket) => {
     cb?.({ ok: true, charKey, square });
   });
 
-  // === PER-PIECE ANIME SKILLS (HOST & GUEST) ===
-  socket.on('troll:skill', ({ skill, sourceSquare, targetSquare, axis }, cb) => {
+  // === CANON, SPATIALLY-LOGICAL ANIME SKILLS (EACH COUNTS AS 1 FULL TURN!) ===
+  socket.on('troll:skill', ({ skill, sourceSquare, targetSquare }, cb) => {
     const room = rooms.get(socket.data.roomId);
     const playerColor = socket.data.color;
     if (!room || !playerColor) return cb?.({ ok: false, error: 'Not in room.' });
-    if (room.status !== 'playing') return cb?.({ ok: false, error: 'Game is not active.' });
-
-    syncAwakenedWithBoard(room);
-    const awk = room.awakenedSquares[sourceSquare];
-    if (!awk || awk.color !== playerColor) {
-      return cb?.({ ok: false, error: 'Hãy chọn quân cờ đã biến hình của bạn!' });
-    }
 
     updateClocks(room);
+    if (room.status !== 'playing') return cb?.({ ok: false, error: 'Game is not active.' });
+    if (room.chess.turn() !== playerColor) {
+      return cb?.({ ok: false, error: 'Chiêu thức tính là 1 nước đi — hãy đợi đến lượt của bạn!' });
+    }
+    if (room.effects.zaWarudo && room.effects.zaWarudo.movesLeft > 0 && room.effects.zaWarudo.color !== playerColor) {
+      return cb?.({ ok: false, error: 'Thời gian đang bị ngừng!' });
+    }
+
+    syncEntitiesWithBoard(room);
+    const awk = room.awakenedSquares[sourceSquare];
+    if (!awk || awk.color !== playerColor) {
+      return cb?.({ ok: false, error: 'Hãy chọn quân Anime của bạn!' });
+    }
+    if (room.effects.stunnedSquares?.[sourceSquare]) {
+      return cb?.({ ok: false, error: 'Quân này đang bị choáng bởi Vô Lượng Không Xứ!' });
+    }
+    if ((awk.cooldowns?.[skill] || 0) > 0) {
+      return cb?.({ ok: false, error: `Chiêu đang hồi (${awk.cooldowns[skill]} lượt nữa)!` });
+    }
+
     const enemyColor = playerColor === 'w' ? 'b' : 'w';
     const board = room.chess.board();
     const destroyed = [];
     const moved = [];
+    const blockedByInfinity = [];
+    const cdVal = SKILL_COOLDOWNS[skill] || 3;
 
+    // ---------------------------------------------------
+    // 1. GOJO: INFINITY (Vô Hạ Hạn - 3 full rounds)
+    // ---------------------------------------------------
     if (skill === 'gojo_infinity') {
       if (awk.charKey !== 'gojo') return cb?.({ ok: false, error: 'Cần chọn Gojo!' });
       room.effects.infinityShields[sourceSquare] = {
         color: playerColor,
-        turnsLeft: 4 // 2 full rounds
+        turnsLeft: 6 // 3 full rounds
       };
+      awk.cooldowns[skill] = cdVal + 1;
+      room.moveHistory.push({ san: `🛡️∞ Gojo (${sourceSquare})`, color: playerColor, from: sourceSquare, to: sourceSquare });
+      room.lastMove = { from: sourceSquare, to: sourceSquare };
+
       io.to(room.id).emit('troll:skill', {
         skill: 'gojo_infinity',
         color: playerColor,
         sourceSquare,
         charKey: 'gojo'
       });
+      finalizeTurnAfterAction(room, playerColor, false);
       emitRoomState(room);
       return cb?.({ ok: true });
     }
 
+    // ---------------------------------------------------
+    // 2. GOJO: HOLLOW PURPLE (Tử Thức — Fires Straight Ray OUT From Gojo!)
+    // ---------------------------------------------------
     if (skill === 'gojo_purple') {
       if (awk.charKey !== 'gojo') return cb?.({ ok: false, error: 'Cần chọn Gojo!' });
-      const sq = targetSquare || sourceSquare;
-      const { r: targetR, c: targetC } = squareToRC(sq);
-      const beamAxis = axis === 'rank' ? 'rank' : 'file';
-      const beamSquares = [];
-
-      if (beamAxis === 'rank') {
-        for (let c = 0; c < 8; c++) beamSquares.push(rcToSquare(targetR, c));
-      } else {
-        for (let r = 0; r < 8; r++) beamSquares.push(rcToSquare(r, targetC));
+      const raySquares = buildRayFromSource(sourceSquare, targetSquare, false, 7);
+      if (raySquares.length === 0) {
+        return cb?.({ ok: false, error: 'Hãy chọn 1 hướng thẳng (lên/xuống/trái/phải) từ vị trí Gojo!' });
       }
 
-      for (const bSq of beamSquares) {
+      for (const bSq of raySquares) {
         const { r, c } = squareToRC(bSq);
         const piece = board[r][c];
         if (!piece || piece.color !== enemyColor) continue;
+        if (isProtectedByEnemyInfinity(room, bSq, playerColor)) {
+          blockedByInfinity.push(bSq);
+          continue;
+        }
         if (piece.type === 'k') {
-          const safeSpot = findNearestEmptySquare(board, r, c, false);
+          const safeSpot = findNearestEmptySquare(board, r, c, false, new Set(raySquares));
           if (safeSpot) {
             board[safeSpot.r][safeSpot.c] = piece;
             board[r][c] = null;
@@ -777,48 +1086,91 @@ io.on('connection', (socket) => {
         }
       }
 
-      room.effects.scorched = { squares: beamSquares, turnsLeft: 4 };
-      const nextFen = buildFenFromBoard(
-        board,
-        room.chess.turn(),
-        room.chess.fen(),
-        0,
-        room.chess.moveNumber()
-      );
+      room.effects.scorched = { squares: raySquares, turnsLeft: 4 };
+      const nextFen = buildFenFromBoard(board, room.chess.turn(), room.chess.fen(), 0, room.chess.moveNumber());
       room.chess.load(nextFen, { skipValidation: true });
       remapAwakenedAndShields(room, destroyed, moved);
+      awk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: raySquares[raySquares.length - 1] };
+      room.moveHistory.push({
+        san: `🟣 Tử Thức →${raySquares[raySquares.length - 1]}`,
+        color: playerColor,
+        from: sourceSquare,
+        to: raySquares[raySquares.length - 1]
+      });
 
       io.to(room.id).emit('troll:skill', {
         skill: 'gojo_purple',
         color: playerColor,
         charKey: 'gojo',
         sourceSquare,
-        originSquare: sq,
-        axis: beamAxis,
-        beamSquares,
+        beamSquares: [sourceSquare, ...raySquares],
         destroyed,
-        moved
+        moved,
+        blockedByInfinity
       });
-      checkPostMoveEndConditions(room);
+      finalizeTurnAfterAction(room, playerColor, false);
       emitRoomState(room);
       return cb?.({ ok: true });
     }
 
+    // ---------------------------------------------------
+    // 3. GOJO (NEW): UNLIMITED VOID (Lãnh Địa Vô Lượng Không Xứ — 3x3 FOLLOWS Gojo!)
+    // ---------------------------------------------------
+    if (skill === 'gojo_void') {
+      if (awk.charKey !== 'gojo') return cb?.({ ok: false, error: 'Cần chọn Gojo!' });
+      const squares = get3x3CenteredSquares(sourceSquare);
+      // Replace any previous Void by this caster
+      room.effects.domains = room.effects.domains.filter((d) => !(d.casterId === awk.id && d.type === 'void'));
+      room.effects.domains.push({
+        id: randomId(4),
+        type: 'void',
+        owner: playerColor,
+        casterId: awk.id,
+        centerSquare: sourceSquare,
+        squares,
+        turnsLeft: 5 // 2 full enemy turns stunned
+      });
+      awk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: sourceSquare };
+      room.moveHistory.push({
+        san: `🌌 Vô Lượng (${sourceSquare})`,
+        color: playerColor,
+        from: sourceSquare,
+        to: sourceSquare
+      });
+
+      io.to(room.id).emit('troll:skill', {
+        skill: 'gojo_void',
+        color: playerColor,
+        charKey: 'gojo',
+        sourceSquare,
+        squares
+      });
+      finalizeTurnAfterAction(room, playerColor, false);
+      emitRoomState(room);
+      return cb?.({ ok: true });
+    }
+
+    // ---------------------------------------------------
+    // 4. DIO: ZA WARUDO (Ngừng Thời Gian — Grants 2 Consecutive Actions!)
+    // ---------------------------------------------------
     if (skill === 'dio_zawarudo') {
       if (awk.charKey !== 'dio') return cb?.({ ok: false, error: 'Cần chọn DIO!' });
       room.effects.zaWarudo = {
         color: playerColor,
         movesLeft: 2,
-        sourceSquare
+        sourceSquare,
+        casterId: awk.id
       };
-      const nextFen = buildFenFromBoard(
-        board,
-        playerColor,
-        room.chess.fen(),
-        0,
-        room.chess.moveNumber()
-      );
-      room.chess.load(nextFen, { skipValidation: true });
+      awk.cooldowns[skill] = cdVal;
+      room.lastMove = { from: sourceSquare, to: sourceSquare };
+      room.moveHistory.push({
+        san: `⏱ ZA WARUDO!`,
+        color: playerColor,
+        from: sourceSquare,
+        to: sourceSquare
+      });
 
       io.to(room.id).emit('troll:skill', {
         skill: 'dio_zawarudo',
@@ -827,28 +1179,39 @@ io.on('connection', (socket) => {
         sourceSquare,
         movesLeft: 2
       });
+      // Do NOT flip turn: player gets 2 consecutive actions in stopped time!
+      syncEntitiesWithBoard(room);
       emitRoomState(room);
       return cb?.({ ok: true });
     }
 
+    // ---------------------------------------------------
+    // 5. DIO: ROADA ROLLA DA! (2x2 Crush within Range <= 3 of DIO + DIO Leaps There!)
+    // ---------------------------------------------------
     if (skill === 'dio_roadroller') {
       if (awk.charKey !== 'dio') return cb?.({ ok: false, error: 'Cần chọn DIO!' });
-      const sq = targetSquare || 'd5';
-      const { squares, topLeft } = build2x2Squares(sq);
+      if (!targetSquare || chebyshevDist(sourceSquare, targetSquare) > 3) {
+        return cb?.({ ok: false, error: 'Xe Lu chỉ thả được trong tầm 3 ô quanh DIO!' });
+      }
+
+      const { squares, topLeft } = build2x2Squares(targetSquare);
+      const zoneSet = new Set(squares);
 
       for (const zSq of squares) {
-        if (zSq === sourceSquare) continue; // Don't crush DIO himself
+        if (zSq === sourceSquare) continue;
         const { r, c } = squareToRC(zSq);
         const piece = board[r][c];
-        if (!piece) continue;
+        if (!piece || piece.color !== enemyColor) continue;
+        if (isProtectedByEnemyInfinity(room, zSq, playerColor)) {
+          blockedByInfinity.push(zSq);
+          continue;
+        }
         if (piece.type === 'k') {
-          if (piece.color === enemyColor) {
-            const safeSpot = findNearestEmptySquare(board, r, c, false);
-            if (safeSpot && !squares.includes(rcToSquare(safeSpot.r, safeSpot.c))) {
-              board[safeSpot.r][safeSpot.c] = piece;
-              board[r][c] = null;
-              moved.push({ from: zSq, to: rcToSquare(safeSpot.r, safeSpot.c), type: 'k' });
-            }
+          const safeSpot = findNearestEmptySquare(board, r, c, false, zoneSet);
+          if (safeSpot) {
+            board[safeSpot.r][safeSpot.c] = piece;
+            board[r][c] = null;
+            moved.push({ from: zSq, to: rcToSquare(safeSpot.r, safeSpot.c), type: 'k' });
           }
           continue;
         }
@@ -856,41 +1219,117 @@ io.on('connection', (socket) => {
         destroyed.push({ square: zSq, type: piece.type, color: piece.color });
       }
 
-      const nextFen = buildFenFromBoard(
-        board,
-        room.chess.turn(),
-        room.chess.fen(),
-        0,
-        room.chess.moveNumber()
-      );
+      // Canon Leap: DIO jumps from sourceSquare onto an empty square inside the crushed 2x2!
+      let landingSq = sourceSquare;
+      if (!zoneSet.has(sourceSquare)) {
+        for (const zSq of squares) {
+          const { r, c } = squareToRC(zSq);
+          if (!board[r][c]) {
+            const srcRC = squareToRC(sourceSquare);
+            board[r][c] = board[srcRC.r][srcRC.c];
+            board[srcRC.r][srcRC.c] = null;
+            moved.push({ from: sourceSquare, to: zSq, type: 'n' });
+            landingSq = zSq;
+            break;
+          }
+        }
+      }
+
+      const nextFen = buildFenFromBoard(board, room.chess.turn(), room.chess.fen(), 0, room.chess.moveNumber());
       room.chess.load(nextFen, { skipValidation: true });
       remapAwakenedAndShields(room, destroyed, moved);
+      const landedAwk = room.awakenedSquares[landingSq] || awk;
+      landedAwk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: landingSq };
+      room.moveHistory.push({
+        san: `🚧 Xe Lu (${topLeft})`,
+        color: playerColor,
+        from: sourceSquare,
+        to: landingSq
+      });
 
       io.to(room.id).emit('troll:skill', {
         skill: 'dio_roadroller',
         color: playerColor,
         charKey: 'dio',
         sourceSquare,
+        landingSquare: landingSq,
         topLeft,
         squares,
         destroyed,
-        moved
+        moved,
+        blockedByInfinity
       });
-      checkPostMoveEndConditions(room);
+      finalizeTurnAfterAction(room, playerColor, false);
       emitRoomState(room);
       return cb?.({ ok: true });
     }
 
+    // ---------------------------------------------------
+    // 6. DIO (NEW): CHECKMATE KNIVES (Phi Dao — Snipes 1 Enemy Piece within Range <= 3!)
+    // ---------------------------------------------------
+    if (skill === 'dio_knives') {
+      if (awk.charKey !== 'dio') return cb?.({ ok: false, error: 'Cần chọn DIO!' });
+      if (!targetSquare || chebyshevDist(sourceSquare, targetSquare) > 3) {
+        return cb?.({ ok: false, error: 'Phi Dao chỉ phóng được tới quân địch trong phạm vi 3 ô quanh DIO!' });
+      }
+      const { r, c } = squareToRC(targetSquare);
+      const target = board[r]?.[c];
+      if (!target || target.color !== enemyColor || target.type === 'k') {
+        return cb?.({ ok: false, error: 'Hãy chọn 1 quân địch (trừ Vua) trong tầm 3 ô để phóng Phi Dao!' });
+      }
+
+      if (isProtectedByEnemyInfinity(room, targetSquare, playerColor)) {
+        blockedByInfinity.push(targetSquare);
+      } else {
+        board[r][c] = null;
+        destroyed.push({ square: targetSquare, type: target.type, color: target.color });
+      }
+
+      const nextFen = buildFenFromBoard(board, room.chess.turn(), room.chess.fen(), 0, room.chess.moveNumber());
+      room.chess.load(nextFen, { skipValidation: true });
+      remapAwakenedAndShields(room, destroyed, []);
+      awk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: targetSquare };
+      room.moveHistory.push({
+        san: `🔪 Phi Dao x${targetSquare}`,
+        color: playerColor,
+        from: sourceSquare,
+        to: targetSquare
+      });
+
+      io.to(room.id).emit('troll:skill', {
+        skill: 'dio_knives',
+        color: playerColor,
+        charKey: 'dio',
+        sourceSquare,
+        targetSquare,
+        destroyed,
+        blockedByInfinity
+      });
+      finalizeTurnAfterAction(room, playerColor, false);
+      emitRoomState(room);
+      return cb?.({ ok: true });
+    }
+
+    // ---------------------------------------------------
+    // 7. SUKUNA: MALEVOLENT SHRINE (Lãnh Địa 3x3 CENTERED ON & FOLLOWING Sukuna!)
+    // ---------------------------------------------------
     if (skill === 'sukuna_shrine') {
       if (awk.charKey !== 'sukuna') return cb?.({ ok: false, error: 'Cần chọn Sukuna!' });
-      const sq = targetSquare || 'c5';
-      const { squares, topLeft } = build4x4Squares(sq);
-      room.effects.shrines[playerColor] = {
+      const squares = get3x3CenteredSquares(sourceSquare);
+
+      // Replace any previous shrine owned by this Sukuna
+      room.effects.domains = room.effects.domains.filter((d) => !(d.casterId === awk.id && d.type === 'shrine'));
+      room.effects.domains.push({
+        id: randomId(4),
+        type: 'shrine',
         owner: playerColor,
+        casterId: awk.id,
+        centerSquare: sourceSquare,
         squares,
-        anchor: topLeft,
-        turnsLeft: 6
-      };
+        turnsLeft: 7 // Active for 3 full rounds (bypasses Gojo Infinity!)
+      });
 
       for (const sSq of squares) {
         const { r, c } = squareToRC(sSq);
@@ -902,38 +1341,210 @@ io.on('connection', (socket) => {
       }
 
       if (destroyed.length > 0) {
-        const nextFen = buildFenFromBoard(
-          board,
-          room.chess.turn(),
-          room.chess.fen(),
-          0,
-          room.chess.moveNumber()
-        );
+        const nextFen = buildFenFromBoard(board, room.chess.turn(), room.chess.fen(), 0, room.chess.moveNumber());
         room.chess.load(nextFen, { skipValidation: true });
         remapAwakenedAndShields(room, destroyed, []);
       }
+
+      awk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: sourceSquare };
+      room.moveHistory.push({
+        san: `⛩️ Phục Ma (${sourceSquare})`,
+        color: playerColor,
+        from: sourceSquare,
+        to: sourceSquare
+      });
 
       io.to(room.id).emit('troll:skill', {
         skill: 'sukuna_shrine',
         color: playerColor,
         charKey: 'sukuna',
         sourceSquare,
-        topLeft,
         squares,
         destroyed
       });
-      checkPostMoveEndConditions(room);
+      finalizeTurnAfterAction(room, playerColor, false);
       emitRoomState(room);
       return cb?.({ ok: true });
     }
 
+    // ---------------------------------------------------
+    // 8. SUKUNA (NEW): DISMANTLE / WORLD-CUTTING SLASH (Chém chéo từ Sukuna, xuyên 2 quân!)
+    // ---------------------------------------------------
+    if (skill === 'sukuna_dismantle') {
+      if (awk.charKey !== 'sukuna') return cb?.({ ok: false, error: 'Cần chọn Sukuna!' });
+      const diagRay = buildRayFromSource(sourceSquare, targetSquare, true, 7);
+      if (diagRay.length === 0) {
+        return cb?.({ ok: false, error: 'Trảm/Bát bắn theo 4 đường chéo xuất phát từ Sukuna!' });
+      }
+
+      let hitCount = 0;
+      for (const dSq of diagRay) {
+        if (hitCount >= 2) break;
+        const { r, c } = squareToRC(dSq);
+        const piece = board[r][c];
+        if (!piece || piece.color !== enemyColor || piece.type === 'k') continue;
+        if (isProtectedByEnemyInfinity(room, dSq, playerColor)) {
+          blockedByInfinity.push(dSq);
+          hitCount++;
+          continue;
+        }
+        board[r][c] = null;
+        destroyed.push({ square: dSq, type: piece.type, color: piece.color });
+        hitCount++;
+      }
+
+      const nextFen = buildFenFromBoard(board, room.chess.turn(), room.chess.fen(), 0, room.chess.moveNumber());
+      room.chess.load(nextFen, { skipValidation: true });
+      remapAwakenedAndShields(room, destroyed, []);
+      awk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: diagRay[diagRay.length - 1] };
+      room.moveHistory.push({
+        san: `⚔️ Trảm →${diagRay[diagRay.length - 1]}`,
+        color: playerColor,
+        from: sourceSquare,
+        to: diagRay[diagRay.length - 1]
+      });
+
+      io.to(room.id).emit('troll:skill', {
+        skill: 'sukuna_dismantle',
+        color: playerColor,
+        charKey: 'sukuna',
+        sourceSquare,
+        raySquares: [sourceSquare, ...diagRay],
+        destroyed,
+        blockedByInfinity
+      });
+      finalizeTurnAfterAction(room, playerColor, false);
+      emitRoomState(room);
+      return cb?.({ ok: true });
+    }
+
+    // ---------------------------------------------------
+    // 9. SUKUNA (NEW): DIVINE FLAME — FUGA (Hỏa Tiễn Khai: + Cross, or FULL 3x3 if Shrine Active!)
+    // ---------------------------------------------------
+    if (skill === 'sukuna_fuga') {
+      if (awk.charKey !== 'sukuna') return cb?.({ ok: false, error: 'Cần chọn Sukuna!' });
+      if (!targetSquare || chebyshevDist(sourceSquare, targetSquare) > 4) {
+        return cb?.({ ok: false, error: 'Hỏa Tiễn Khai có tầm bắn tối đa 4 ô từ Sukuna!' });
+      }
+
+      const hasActiveShrine = room.effects.domains.some((d) => d.casterId === awk.id && d.type === 'shrine');
+      const blastSquares = hasActiveShrine ? get3x3CenteredSquares(targetSquare) : getCrossSquares(targetSquare);
+
+      for (const fSq of blastSquares) {
+        const { r, c } = squareToRC(fSq);
+        const piece = board[r][c];
+        if (!piece || piece.color !== enemyColor || piece.type === 'k') continue;
+        if (!hasActiveShrine && isProtectedByEnemyInfinity(room, fSq, playerColor)) {
+          blockedByInfinity.push(fSq);
+          continue;
+        }
+        board[r][c] = null;
+        destroyed.push({ square: fSq, type: piece.type, color: piece.color });
+      }
+
+      const nextFen = buildFenFromBoard(board, room.chess.turn(), room.chess.fen(), 0, room.chess.moveNumber());
+      room.chess.load(nextFen, { skipValidation: true });
+      remapAwakenedAndShields(room, destroyed, []);
+      awk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: targetSquare };
+      room.moveHistory.push({
+        san: `🔥 Khai (${targetSquare})`,
+        color: playerColor,
+        from: sourceSquare,
+        to: targetSquare
+      });
+
+      io.to(room.id).emit('troll:skill', {
+        skill: 'sukuna_fuga',
+        color: playerColor,
+        charKey: 'sukuna',
+        sourceSquare,
+        targetSquare,
+        blastSquares,
+        empoweredByShrine: hasActiveShrine,
+        destroyed,
+        blockedByInfinity
+      });
+      finalizeTurnAfterAction(room, playerColor, false);
+      emitRoomState(room);
+      return cb?.({ ok: true });
+    }
+
+    // ---------------------------------------------------
+    // 10. SAITAMA (NEW): SERIOUS PUNCH (Đấm Nghiêm Túc — 3-Square Shockwave Straight Ahead!)
+    // ---------------------------------------------------
+    if (skill === 'saitama_serious_punch') {
+      if (awk.charKey !== 'saitama') return cb?.({ ok: false, error: 'Cần chọn Saitama!' });
+      const punchRay = buildRayFromSource(sourceSquare, targetSquare, false, 3);
+      if (punchRay.length === 0) {
+        return cb?.({ ok: false, error: 'Hãy chọn hướng đấm thẳng (lên/xuống/trái/phải) từ Saitama!' });
+      }
+
+      for (const pSq of punchRay) {
+        const { r, c } = squareToRC(pSq);
+        const piece = board[r][c];
+        if (!piece || piece.color !== enemyColor) continue;
+        if (isProtectedByEnemyInfinity(room, pSq, playerColor)) {
+          blockedByInfinity.push(pSq);
+          continue;
+        }
+        if (piece.type === 'k') {
+          const safeSpot = findNearestEmptySquare(board, r, c, false, new Set(punchRay));
+          if (safeSpot) {
+            board[safeSpot.r][safeSpot.c] = piece;
+            board[r][c] = null;
+            moved.push({ from: pSq, to: rcToSquare(safeSpot.r, safeSpot.c), type: 'k' });
+          }
+        } else {
+          board[r][c] = null;
+          destroyed.push({ square: pSq, type: piece.type, color: piece.color });
+        }
+      }
+
+      const nextFen = buildFenFromBoard(board, room.chess.turn(), room.chess.fen(), 0, room.chess.moveNumber());
+      room.chess.load(nextFen, { skipValidation: true });
+      remapAwakenedAndShields(room, destroyed, moved);
+      awk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: punchRay[punchRay.length - 1] };
+      room.moveHistory.push({
+        san: `👊 Đấm Nghiêm Túc →${punchRay[punchRay.length - 1]}`,
+        color: playerColor,
+        from: sourceSquare,
+        to: punchRay[punchRay.length - 1]
+      });
+
+      io.to(room.id).emit('troll:skill', {
+        skill: 'saitama_serious_punch',
+        color: playerColor,
+        charKey: 'saitama',
+        sourceSquare,
+        raySquares: [sourceSquare, ...punchRay],
+        destroyed,
+        moved,
+        blockedByInfinity
+      });
+      finalizeTurnAfterAction(room, playerColor, false);
+      emitRoomState(room);
+      return cb?.({ ok: true });
+    }
+
+    // ---------------------------------------------------
+    // 11. SAITAMA: SERIOUS TABLE FLIP (3x3 Adjacent/Range <= 2 of Saitama!)
+    // ---------------------------------------------------
     if (skill === 'saitama_flip') {
       if (awk.charKey !== 'saitama') return cb?.({ ok: false, error: 'Cần chọn Saitama!' });
-      const sq = targetSquare || 'c5';
-      const { squares, topLeft } = build4x4Squares(sq);
+      if (!targetSquare || chebyshevDist(sourceSquare, targetSquare) > 2) {
+        return cb?.({ ok: false, error: 'Nghiêm Túc Lật Bàn chỉ lật được mảng 3x3 gần Saitama (tầm <= 2 ô)!' });
+      }
+
+      const { squares, centerSq } = build3x3ClampedSquares(targetSquare);
+      const zoneSet = new Set(squares);
 
       const victims = [];
       for (const fSq of squares) {
+        if (fSq === sourceSquare) continue;
         const { r, c } = squareToRC(fSq);
         const piece = board[r][c];
         if (piece && piece.color === enemyColor) {
@@ -942,21 +1553,16 @@ io.on('connection', (socket) => {
       }
 
       for (const v of victims) {
+        if (isProtectedByEnemyInfinity(room, v.sq, playerColor)) {
+          blockedByInfinity.push(v.sq);
+          continue;
+        }
         if (v.piece.type === 'k') {
-          const emptyPool = [];
-          for (let nr = 0; nr < 8; nr++) {
-            for (let nc = 0; nc < 8; nc++) {
-              const candSq = rcToSquare(nr, nc);
-              if (!board[nr][nc] && !squares.includes(candSq)) {
-                emptyPool.push({ r: nr, c: nc });
-              }
-            }
-          }
-          if (emptyPool.length > 0) {
-            const pick = emptyPool[Math.floor(Math.random() * emptyPool.length)];
-            board[pick.r][pick.c] = v.piece;
+          const safeSpot = findNearestEmptySquare(board, v.r, v.c, false, zoneSet);
+          if (safeSpot) {
+            board[safeSpot.r][safeSpot.c] = v.piece;
             board[v.r][v.c] = null;
-            moved.push({ from: v.sq, to: rcToSquare(pick.r, pick.c), type: 'k' });
+            moved.push({ from: v.sq, to: rcToSquare(safeSpot.r, safeSpot.c), type: 'k' });
           }
           continue;
         }
@@ -968,9 +1574,7 @@ io.on('connection', (socket) => {
             if (v.piece.type === 'p' && (nr === 0 || nr === 7)) continue;
             for (let nc = 0; nc < 8; nc++) {
               const candSq = rcToSquare(nr, nc);
-              if (!board[nr][nc] && !squares.includes(candSq)) {
-                validEmpty.push({ r: nr, c: nc });
-              }
+              if (!board[nr][nc] && !zoneSet.has(candSq)) validEmpty.push({ r: nr, c: nc });
             }
           }
           if (validEmpty.length > 0) {
@@ -986,27 +1590,30 @@ io.on('connection', (socket) => {
         destroyed.push({ square: v.sq, type: v.piece.type, color: v.piece.color });
       }
 
-      const nextFen = buildFenFromBoard(
-        board,
-        room.chess.turn(),
-        room.chess.fen(),
-        0,
-        room.chess.moveNumber()
-      );
+      const nextFen = buildFenFromBoard(board, room.chess.turn(), room.chess.fen(), 0, room.chess.moveNumber());
       room.chess.load(nextFen, { skipValidation: true });
       remapAwakenedAndShields(room, destroyed, moved);
+      awk.cooldowns[skill] = cdVal + 1;
+      room.lastMove = { from: sourceSquare, to: centerSq };
+      room.moveHistory.push({
+        san: `💥 Lật Bàn (${centerSq})`,
+        color: playerColor,
+        from: sourceSquare,
+        to: centerSq
+      });
 
       io.to(room.id).emit('troll:skill', {
         skill: 'saitama_flip',
         color: playerColor,
         charKey: 'saitama',
         sourceSquare,
-        topLeft,
+        centerSquare: centerSq,
         squares,
         destroyed,
-        moved
+        moved,
+        blockedByInfinity
       });
-      checkPostMoveEndConditions(room);
+      finalizeTurnAfterAction(room, playerColor, false);
       emitRoomState(room);
       return cb?.({ ok: true });
     }

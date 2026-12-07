@@ -8,10 +8,10 @@ const CAPTURE_GLYPHS = {
 };
 
 const PIECE_TO_CHAR = {
-  r: { key: 'gojo', name: 'Gojo Satoru', roleVi: 'Quân Xe', asset: '/assets/gojo.svg' },
-  n: { key: 'dio', name: 'DIO Brando', roleVi: 'Quân Mã', asset: '/assets/dio.svg' },
-  b: { key: 'sukuna', name: 'Ryomen Sukuna', roleVi: 'Quân Tượng', asset: '/assets/sukuna.svg' },
-  p: { key: 'saitama', name: 'Saitama', roleVi: 'Quân Tốt', asset: '/assets/saitama.svg' }
+  r: { key: 'gojo', name: 'Gojo Satoru', roleVi: 'Quân Xe', passiveVi: 'Bước chéo 1 ô', asset: '/assets/gojo.svg' },
+  n: { key: 'dio', name: 'DIO Brando', roleVi: 'Quân Mã', passiveVi: 'Lướt thẳng 1 ô', asset: '/assets/dio.svg' },
+  b: { key: 'sukuna', name: 'Ryomen Sukuna', roleVi: 'Quân Tượng', passiveVi: 'Bước thẳng 1 ô', asset: '/assets/sukuna.svg' },
+  p: { key: 'saitama', name: 'Saitama', roleVi: 'Quân Tốt', passiveVi: 'Đi 4 hướng 1 ô', asset: '/assets/saitama.svg' }
 };
 
 const CHAR_META = {
@@ -19,6 +19,28 @@ const CHAR_META = {
   dio: PIECE_TO_CHAR.n,
   sukuna: PIECE_TO_CHAR.b,
   saitama: PIECE_TO_CHAR.p
+};
+
+const CHAR_SKILLS = {
+  gojo: [
+    { key: 'gojo_infinity', label: '🛡️ Vô Hạ Hạn', instant: true, desc: 'Miễn nhiễm 3 lượt' },
+    { key: 'gojo_purple', label: '🟣 Tử Thức', instant: false, desc: 'Bắn thẳng 4 hướng từ Gojo' },
+    { key: 'gojo_void', label: '🌌 Vô Lượng Không Xứ', instant: true, desc: 'Lãnh địa 3x3 choáng theo Gojo' }
+  ],
+  dio: [
+    { key: 'dio_zawarudo', label: '⏱ ZA WARUDO!', instant: true, desc: 'Ngừng thời gian (2 hành động)' },
+    { key: 'dio_knives', label: '🔪 Phi Dao', instant: false, desc: 'Bắn 1 địch trong tầm 3 ô' },
+    { key: 'dio_roadroller', label: '🚧 Xe Lu 2x2', instant: false, desc: 'Nhảy đè 2x2 trong tầm 3 ô' }
+  ],
+  sukuna: [
+    { key: 'sukuna_shrine', label: '⛩️ Phục Ma 3x3', instant: true, desc: 'Lãnh địa chém theo Sukuna' },
+    { key: 'sukuna_dismantle', label: '⚔️ Trảm / Bát', instant: false, desc: 'Chém xuyên đường chéo (2 địch)' },
+    { key: 'sukuna_fuga', label: '🔥 Hỏa Tiễn Khai', instant: false, desc: 'Nổ + (hoặc 3x3 nếu có Lãnh Địa)' }
+  ],
+  saitama: [
+    { key: 'saitama_serious_punch', label: '👊 Đấm Nghiêm Túc', instant: false, desc: 'Sóng xung kích 3 ô phía trước' },
+    { key: 'saitama_flip', label: '💥 Lật Bàn 3x3', instant: false, desc: 'Lật mảng 3x3 tầm <= 2 ô' }
+  ]
 };
 
 function standardPieceSvg(color, type) {
@@ -78,11 +100,12 @@ const state = {
   roomState: null,
   deferredState: null,
   impactHolding: false,
-  animeUnlocked: false, // Secret local unlock for BOTH Host & Guest!
+  animeUnlocked: false,
   selectedSquare: null,
   pendingPromotion: null,
-  targeting: null, // null | { skill, sourceSquare, axis?: 'rank'|'file' }
+  targeting: null, // null | { skill, sourceSquare }
   hoveredSquare: null,
+  actionToast: null,
   lastModalEndedKey: null
 };
 
@@ -108,8 +131,7 @@ const els = {
   lobbyError: document.getElementById('lobby-error'),
 
   board: document.getElementById('chessboard'),
-  shrineLayerW: document.getElementById('shrine-layer-w'),
-  shrineLayerB: document.getElementById('shrine-layer-b'),
+  domainsLayer: document.getElementById('domains-layer'),
   timestopOverlay: document.getElementById('timestop-overlay'),
   actionBar: document.getElementById('anime-action-bar'),
 
@@ -146,7 +168,6 @@ const els = {
   modalRematchBtn: document.getElementById('modal-rematch-btn')
 };
 
-// Unlock mobile autoplay on very first touch/click anywhere on page or board
 ['pointerdown', 'touchstart', 'click'].forEach((evtName) => {
   document.addEventListener(evtName, () => effects.unlockAllAudio(), { once: true, passive: true });
 });
@@ -188,6 +209,16 @@ function clearLobbyError() {
   els.lobbyError.hidden = true;
 }
 
+function showActionToast(msg) {
+  state.actionToast = msg;
+  renderActionBar();
+  clearTimeout(showActionToast._t);
+  showActionToast._t = setTimeout(() => {
+    state.actionToast = null;
+    renderActionBar();
+  }, 2600);
+}
+
 function enterGameView(roomId) {
   state.roomId = roomId;
   els.lobbyView.hidden = true;
@@ -206,6 +237,12 @@ function squareToRC(sq) {
 function rcToSquare(r, c) {
   if (r < 0 || r > 7 || c < 0 || c > 7) return null;
   return `${FILES[c]}${8 - r}`;
+}
+
+function chebyshevDist(sqA, sqB) {
+  const a = squareToRC(sqA);
+  const b = squareToRC(sqB);
+  return Math.max(Math.abs(a.r - b.r), Math.abs(a.c - b.c));
 }
 
 function getPieceOnClientBoard(sq) {
@@ -264,33 +301,137 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// === TARGET PREVIEW HELPERS ===
-function computePreviewSquares(targeting, anchorSq) {
-  if (!targeting || !anchorSq) return [];
-  const { r, c } = squareToRC(anchorSq);
+// === SPATIAL RANGE & TARGET PREVIEW HELPERS ===
+function computeValidRangeSquares(targeting) {
+  if (!targeting) return new Set();
+  const { skill, sourceSquare } = targeting;
+  const s = squareToRC(sourceSquare);
+  const out = new Set();
 
-  if (targeting.skill === 'gojo_purple') {
-    if (targeting.axis === 'rank') {
-      return Array.from({ length: 8 }, (_, col) => rcToSquare(r, col));
-    }
-    return Array.from({ length: 8 }, (_, row) => rcToSquare(row, c));
-  }
-  if (targeting.skill === 'dio_roadroller') {
-    const cr = Math.min(Math.max(r, 0), 6);
-    const cc = Math.min(Math.max(c, 0), 6);
-    const out = [];
-    for (let dr = 0; dr < 2; dr++) {
-      for (let dc = 0; dc < 2; dc++) out.push(rcToSquare(cr + dr, cc + dc));
+  if (skill === 'gojo_purple') {
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      for (let step = 1; step <= 7; step++) {
+        const sq = rcToSquare(s.r + dr * step, s.c + dc * step);
+        if (!sq) break;
+        out.add(sq);
+      }
     }
     return out;
   }
-  if (targeting.skill === 'sukuna_shrine' || targeting.skill === 'saitama_flip') {
-    const cr = Math.min(Math.max(r, 0), 4);
-    const cc = Math.min(Math.max(c, 0), 4);
-    const out = [];
-    for (let dr = 0; dr < 4; dr++) {
-      for (let dc = 0; dc < 4; dc++) out.push(rcToSquare(cr + dr, cc + dc));
+
+  if (skill === 'sukuna_dismantle') {
+    for (const [dr, dc] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      for (let step = 1; step <= 7; step++) {
+        const sq = rcToSquare(s.r + dr * step, s.c + dc * step);
+        if (!sq) break;
+        out.add(sq);
+      }
     }
+    return out;
+  }
+
+  if (skill === 'saitama_serious_punch') {
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      for (let step = 1; step <= 3; step++) {
+        const sq = rcToSquare(s.r + dr * step, s.c + dc * step);
+        if (!sq) break;
+        out.add(sq);
+      }
+    }
+    return out;
+  }
+
+  const maxRange = skill === 'sukuna_fuga' ? 4 : skill === 'saitama_flip' ? 2 : 3;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const sq = rcToSquare(r, c);
+      if (sq && chebyshevDist(sourceSquare, sq) <= maxRange) {
+        if (skill === 'dio_knives') {
+          const p = getPieceOnClientBoard(sq);
+          if (p && p.color !== state.roomState?.myColor && p.type !== 'k') out.add(sq);
+        } else {
+          out.add(sq);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function buildRayClient(sourceSq, targetSq, allowDiagonal, maxSteps = 7) {
+  const s = squareToRC(sourceSq);
+  const t = squareToRC(targetSq);
+  const drRaw = t.r - s.r;
+  const dcRaw = t.c - s.c;
+  if (drRaw === 0 && dcRaw === 0) return [];
+
+  let dr = 0, dc = 0;
+  if (allowDiagonal) {
+    if (Math.abs(drRaw) !== Math.abs(dcRaw)) return [];
+    dr = Math.sign(drRaw);
+    dc = Math.sign(dcRaw);
+  } else {
+    if (drRaw !== 0 && dcRaw !== 0) {
+      if (Math.abs(drRaw) >= Math.abs(dcRaw)) dr = Math.sign(drRaw);
+      else dc = Math.sign(dcRaw);
+    } else {
+      dr = Math.sign(drRaw);
+      dc = Math.sign(dcRaw);
+    }
+  }
+  const ray = [];
+  for (let step = 1; step <= maxSteps; step++) {
+    const sq = rcToSquare(s.r + dr * step, s.c + dc * step);
+    if (!sq) break;
+    ray.push(sq);
+  }
+  return ray;
+}
+
+function computePreviewSquares(targeting, anchorSq) {
+  if (!targeting || !anchorSq) return [];
+  const { skill, sourceSquare } = targeting;
+  const { r, c } = squareToRC(anchorSq);
+
+  if (skill === 'gojo_purple') return buildRayClient(sourceSquare, anchorSq, false, 7);
+  if (skill === 'sukuna_dismantle') return buildRayClient(sourceSquare, anchorSq, true, 7);
+  if (skill === 'saitama_serious_punch') return buildRayClient(sourceSquare, anchorSq, false, 3);
+  if (skill === 'dio_knives') return chebyshevDist(sourceSquare, anchorSq) <= 3 ? [anchorSq] : [];
+
+  if (skill === 'dio_roadroller') {
+    if (chebyshevDist(sourceSquare, anchorSq) > 3) return [];
+    const cr = Math.min(Math.max(r, 0), 6);
+    const cc = Math.min(Math.max(c, 0), 6);
+    const out = [];
+    for (let dr = 0; dr < 2; dr++) for (let dc = 0; dc < 2; dc++) out.push(rcToSquare(cr + dr, cc + dc));
+    return out;
+  }
+
+  if (skill === 'sukuna_fuga') {
+    if (chebyshevDist(sourceSquare, anchorSq) > 4) return [];
+    const awk = state.roomState?.awakenedSquares?.[sourceSquare];
+    const hasShrine = (state.roomState?.effects?.domains || []).some(
+      (d) => d.casterId === awk?.id && d.type === 'shrine'
+    );
+    if (hasShrine) {
+      const out = [];
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const sq = rcToSquare(r + dr, c + dc);
+        if (sq) out.push(sq);
+      }
+      return out;
+    }
+    return [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]
+      .map(([dr, dc]) => rcToSquare(r + dr, c + dc))
+      .filter(Boolean);
+  }
+
+  if (skill === 'saitama_flip') {
+    if (chebyshevDist(sourceSquare, anchorSq) > 2) return [];
+    const cr = Math.min(Math.max(r, 1), 6);
+    const cc = Math.min(Math.max(c, 1), 6);
+    const out = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) out.push(rcToSquare(cr + dr, cc + dc));
     return out;
   }
   return [];
@@ -315,28 +456,31 @@ function requestAwakenPiece(square) {
       state.selectedSquare = square;
       renderBoard();
       renderActionBar();
+    } else if (res?.error) {
+      showActionToast(res.error);
     }
   });
 }
 
-function startSkillFromPiece(sourceSquare, skillKey) {
+function dispatchSkill(skillKey, sourceSquare, targetSquare = undefined) {
   effects.unlockAllAudio();
-  if (skillKey === 'gojo_infinity' || skillKey === 'dio_zawarudo') {
-    socket.emit('troll:skill', { skill: skillKey, sourceSquare });
+  socket.emit('troll:skill', { skill: skillKey, sourceSquare, targetSquare }, (res) => {
+    if (!res?.ok && res?.error) {
+      showActionToast(res.error);
+    }
+  });
+}
+
+function startSkillFromPiece(sourceSquare, skillDef) {
+  effects.unlockAllAudio();
+  if (skillDef.instant) {
+    dispatchSkill(skillDef.key, sourceSquare);
     return;
   }
-  if (skillKey === 'gojo_purple_rank') {
-    state.targeting = { skill: 'gojo_purple', sourceSquare, axis: 'rank' };
-    state.hoveredSquare = sourceSquare;
-  } else if (skillKey === 'gojo_purple_file') {
-    state.targeting = { skill: 'gojo_purple', sourceSquare, axis: 'file' };
-    state.hoveredSquare = sourceSquare;
-  } else {
-    state.targeting = { skill: skillKey, sourceSquare };
-    state.hoveredSquare = null;
-  }
+  state.targeting = { skill: skillDef.key, sourceSquare };
+  state.hoveredSquare = null;
+  renderBoard();
   renderActionBar();
-  updateHoverPreview();
 }
 
 // === RENDER THUMB-FRIENDLY ACTION BAR ===
@@ -348,59 +492,33 @@ function renderActionBar() {
     return;
   }
 
+  const toastHtml = state.actionToast ? `<div class="action-error-toast">⚠️ ${state.actionToast}</div>` : '';
+  const isMyTurn = rs.turn === rs.myColor;
+
   // 1. Active Targeting Mode
   if (state.targeting) {
     els.actionBar.hidden = false;
-    const { skill, sourceSquare, axis } = state.targeting;
-    const promptMap = {
-      gojo_purple: axis === 'rank'
-        ? 'Chạm vào 1 ô trên bàn cờ để bắn Tử Thức NGANG!'
-        : 'Chạm vào 1 ô trên bàn cờ để bắn Tử Thức DỌC!',
-      dio_roadroller: 'Chạm vào vùng 2x2 trên bàn cờ để thả Xe Lu!',
-      sukuna_shrine: 'Chạm vào vùng 4x4 trên bàn cờ để mở Lãnh Địa Phục Ma!',
-      saitama_flip: 'Chạm vào vùng 4x4 trên bàn cờ để Nghiêm Túc Lật Bàn!'
+    const prompts = {
+      gojo_purple: 'Chọn hướng thẳng (ô xanh) từ Gojo để bắn Tử Thức! (1 nước đi)',
+      dio_knives: 'Chạm vào 1 quân địch sáng xanh (tầm 3 ô) để phóng Phi Dao! (1 nước đi)',
+      dio_roadroller: 'Chạm vào ô sáng xanh (tầm 3 ô) để DIO nhảy thả Xe Lu 2x2! (1 nước đi)',
+      sukuna_dismantle: 'Chọn đường chéo sáng xanh từ Sukuna để tung Trảm / Bát! (1 nước đi)',
+      sukuna_fuga: 'Chạm ô sáng xanh (tầm 4 ô) để bắn Hỏa Tiễn Khai! (1 nước đi)',
+      saitama_serious_punch: 'Chọn 1 hướng thẳng (tầm 3 ô) để tung Đấm Nghiêm Túc! (1 nước đi)',
+      saitama_flip: 'Chạm ô sáng xanh gần Saitama (tầm <= 2 ô) để Lật Bàn 3x3! (1 nước đi)'
     };
 
     els.actionBar.innerHTML = `
-      <span class="action-hint-text">🎯 ${promptMap[skill] || 'Chọn mục tiêu trên bàn cờ...'}</span>
+      ${toastHtml}
+      <span class="action-hint-text">🎯 ${prompts[state.targeting.skill] || 'Chọn mục tiêu trên bàn cờ...'}</span>
       <div class="action-bar-buttons">
-        ${skill === 'gojo_purple' ? `
-          <button type="button" class="btn-action-skill ${axis === 'rank' ? 'active-axis' : ''}" data-axis="rank">↔ Ngang</button>
-          <button type="button" class="btn-action-skill ${axis === 'file' ? 'active-axis' : ''}" data-axis="file">↕ Dọc</button>
-          <button type="button" class="btn-action-skill" data-fire-now="1">🟣 Khai Hỏa Ngay!</button>
-        ` : ''}
         <button type="button" class="btn-action-cancel" data-cancel-target="1">✕ Hủy</button>
       </div>
     `;
-
-    els.actionBar.querySelectorAll('[data-axis]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!state.targeting) return;
-        state.targeting.axis = btn.dataset.axis;
-        state.hoveredSquare = state.hoveredSquare || sourceSquare;
-        renderActionBar();
-        updateHoverPreview();
-      });
-    });
-
-    els.actionBar.querySelector('[data-fire-now]')?.addEventListener('click', () => {
-      const targetSq = state.hoveredSquare || sourceSquare;
-      const cur = state.targeting;
-      state.targeting = null;
-      renderActionBar();
-      updateHoverPreview();
-      socket.emit('troll:skill', {
-        skill: 'gojo_purple',
-        sourceSquare: cur.sourceSquare,
-        targetSquare: targetSq,
-        axis: cur.axis
-      });
-    });
-
     els.actionBar.querySelector('[data-cancel-target]')?.addEventListener('click', () => {
       state.targeting = null;
+      renderBoard();
       renderActionBar();
-      updateHoverPreview();
     });
     return;
   }
@@ -411,72 +529,72 @@ function renderActionBar() {
   if (!sq || !piece || piece.color !== rs.myColor) {
     els.actionBar.hidden = false;
     els.actionBar.innerHTML = `
-      <span class="action-hint-text">✦ Chế độ Anime đã mở — Chạm vào Xe, Mã, Tượng hoặc Tốt của bạn để Biến Hình!</span>
+      ${toastHtml}
+      <span class="action-hint-text">✦ Chế độ Anime đã mở — Chạm Xe, Mã, Tượng hoặc Tốt của bạn để Biến Hình / Dùng Chiêu.</span>
     `;
     return;
   }
 
   const awk = rs.awakenedSquares?.[sq];
+  const isStunned = Boolean(rs.effects?.stunnedSquares?.[sq]);
 
-  // 2A. Piece is ALREADY awakened -> show character skills!
+  // 2A. Awakened Piece -> Show Canon Skills with Cooldown & Turn Gating!
   if (awk && awk.color === rs.myColor) {
     const meta = CHAR_META[awk.charKey];
-    let skillButtonsHtml = '';
+    const skills = CHAR_SKILLS[awk.charKey] || [];
+    const buttonsHtml = skills.map((sk) => {
+      const cd = awk.cooldowns?.[sk.key] || 0;
+      const disabled = !isMyTurn || isStunned || cd > 0;
+      const cdBadge = cd > 0 ? ` (⏳ ${cd}L)` : '';
+      return `<button type="button" class="btn-action-skill" data-cast="${sk.key}" ${disabled ? 'disabled' : ''} title="${sk.desc}">
+        ${sk.label}${cdBadge}
+      </button>`;
+    }).join('');
 
-    if (awk.charKey === 'gojo') {
-      skillButtonsHtml = `
-        <button type="button" class="btn-action-skill" data-cast="gojo_infinity">🛡️ Vô Hạ Hạn</button>
-        <button type="button" class="btn-action-skill" data-cast="gojo_purple_rank">🟣 Tử Thức (Ngang)</button>
-        <button type="button" class="btn-action-skill" data-cast="gojo_purple_file">🟣 Tử Thức (Dọc)</button>
-      `;
-    } else if (awk.charKey === 'dio') {
-      skillButtonsHtml = `
-        <button type="button" class="btn-action-skill" data-cast="dio_zawarudo">⏱ ZA WARUDO!</button>
-        <button type="button" class="btn-action-skill" data-cast="dio_roadroller">🚧 ROADA ROLLA (2x2)</button>
-      `;
-    } else if (awk.charKey === 'sukuna') {
-      skillButtonsHtml = `
-        <button type="button" class="btn-action-skill" data-cast="sukuna_shrine">⛩️ Lãnh Địa Phục Ma (4x4)</button>
-      `;
-    } else if (awk.charKey === 'saitama') {
-      skillButtonsHtml = `
-        <button type="button" class="btn-action-skill" data-cast="saitama_flip">💥 Nghiêm Túc Lật Bàn (4x4)</button>
-      `;
-    }
+    const statusLine = isStunned
+      ? '❄️ Đang bị choáng bởi Vô Lượng Không Xứ!'
+      : !isMyTurn
+        ? `Nội tại: ${meta.passiveVi} • Đợi đến lượt bạn`
+        : `Nội tại: ${meta.passiveVi} • Chiêu = 1 nước đi`;
 
     els.actionBar.hidden = false;
     els.actionBar.innerHTML = `
+      ${toastHtml}
       <div class="action-bar-char">
         <img src="${meta.asset}" alt="${meta.name}">
         <div class="action-bar-char-info">
           <strong>${meta.name} (${sq.toUpperCase()})</strong>
-          <span>Chọn tuyệt kỹ để tung chiêu</span>
+          <span>${statusLine}</span>
         </div>
       </div>
-      <div class="action-bar-buttons">${skillButtonsHtml}</div>
+      <div class="action-bar-buttons">${buttonsHtml}</div>
     `;
 
     els.actionBar.querySelectorAll('[data-cast]').forEach((btn) => {
-      btn.addEventListener('click', () => startSkillFromPiece(sq, btn.dataset.cast));
+      btn.addEventListener('click', () => {
+        const def = skills.find((s) => s.key === btn.dataset.cast);
+        if (def) startSkillFromPiece(sq, def);
+      });
     });
     return;
   }
 
-  // 2B. Piece is NOT awakened yet -> show Awaken button if R/N/B/P
+  // 2B. Unawakened Piece (R/N/B/P)
   const candidateMeta = PIECE_TO_CHAR[piece.type];
   if (candidateMeta) {
     els.actionBar.hidden = false;
     els.actionBar.innerHTML = `
+      ${toastHtml}
       <div class="action-bar-char">
         <img src="${candidateMeta.asset}" alt="${candidateMeta.name}">
         <div class="action-bar-char-info">
           <strong>${candidateMeta.roleVi} (${sq.toUpperCase()})</strong>
-          <span>Hóa thân thành ${candidateMeta.name}</span>
+          <span>Biến thành ${candidateMeta.name} (${candidateMeta.passiveVi})</span>
         </div>
       </div>
       <div class="action-bar-buttons">
-        <button type="button" class="btn-action-awaken" data-awaken-sq="${sq}">
-          ⚡ Biến Hình Anime (${candidateMeta.name})
+        <button type="button" class="btn-action-awaken" data-awaken-sq="${sq}" ${!isMyTurn || isStunned ? 'disabled' : ''}>
+          ${isMyTurn ? `⚡ Biến Hình (${candidateMeta.name})` : 'Đợi lượt của bạn để Biến Hình'}
         </button>
       </div>
     `;
@@ -486,9 +604,9 @@ function renderActionBar() {
     return;
   }
 
-  // 2C. King or standard Queen selected
   els.actionBar.hidden = false;
   els.actionBar.innerHTML = `
+    ${toastHtml}
     <span class="action-hint-text">Chọn Xe, Mã, Tượng hoặc Tốt để kích hoạt Biến Hình Anime.</span>
   `;
 }
@@ -510,21 +628,20 @@ function renderBoard() {
   const colOrder = isFlipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
   const legalFromSelected = new Map();
-  if (state.selectedSquare && rs.turn === rs.myColor) {
+  if (state.selectedSquare && rs.turn === rs.myColor && !state.targeting) {
     for (const m of rs.legalMoves || []) {
-      if (m.from === state.selectedSquare) {
-        legalFromSelected.set(m.to, m);
-      }
+      if (m.from === state.selectedSquare) legalFromSelected.set(m.to, m);
     }
   }
 
+  const validRangeSet = computeValidRangeSquares(state.targeting);
   const previewSet = new Set(
     state.targeting && state.hoveredSquare
       ? computePreviewSquares(state.targeting, state.hoveredSquare)
       : []
   );
-
   const scorchedSet = new Set(rs.effects?.scorched?.squares || []);
+  const stunnedMap = rs.effects?.stunnedSquares || {};
 
   els.board.innerHTML = '';
 
@@ -542,28 +659,21 @@ function renderBoard() {
       if (rs.lastMove && (rs.lastMove.from === sqName || rs.lastMove.to === sqName)) {
         sqEl.classList.add('last-move');
       }
-      if (scorchedSet.has(sqName)) {
-        sqEl.classList.add('scorched');
-      }
-      if (state.selectedSquare === sqName) {
-        sqEl.classList.add(awk ? 'selected-anime' : 'selected');
-      }
-      if (rs.inCheck && piece && piece.type === 'k' && piece.color === rs.turn) {
-        sqEl.classList.add('in-check');
-      }
-      if (rs.effects?.infinityShields?.[sqName]?.turnsLeft > 0) {
-        sqEl.classList.add('infinity-shield');
-      }
-      if (previewSet.has(sqName)) {
-        sqEl.classList.add('target-preview');
-      }
+      if (scorchedSet.has(sqName)) sqEl.classList.add('scorched');
+      if (state.selectedSquare === sqName) sqEl.classList.add(awk ? 'selected-anime' : 'selected');
+      if (rs.inCheck && piece && piece.type === 'k' && piece.color === rs.turn) sqEl.classList.add('in-check');
+      if (rs.effects?.infinityShields?.[sqName]?.turnsLeft > 0) sqEl.classList.add('infinity-shield');
+      if (stunnedMap[sqName]) sqEl.classList.add('stunned-piece');
+      if (validRangeSet.has(sqName)) sqEl.classList.add('skill-range');
+      if (previewSet.has(sqName)) sqEl.classList.add('target-preview');
 
       const hintMove = legalFromSelected.get(sqName);
       if (hintMove) {
-        sqEl.classList.add(piece ? 'hint-capture' : 'hint-dot');
+        if (piece) sqEl.classList.add('hint-capture');
+        else if (hintMove.empowered) sqEl.classList.add('hint-empowered');
+        else sqEl.classList.add('hint-dot');
       }
 
-      // Coordinates
       if (visualColIdx === 0) {
         const rankLabel = document.createElement('span');
         rankLabel.className = 'coord-rank';
@@ -577,7 +687,6 @@ function renderBoard() {
         sqEl.appendChild(fileLabel);
       }
 
-      // Piece SVG or Individual Awakened Anime Portrait
       if (piece) {
         const pieceEl = document.createElement('div');
         if (awk && CHAR_META[awk.charKey]) {
@@ -592,10 +701,11 @@ function renderBoard() {
         }
         sqEl.appendChild(pieceEl);
 
-        // On-Piece Floating "⚡ Biến Hình" Halo Chip when selected & unawakened!
         if (
           state.animeUnlocked &&
           rs.status === 'playing' &&
+          rs.turn === rs.myColor &&
+          !stunnedMap[sqName] &&
           state.selectedSquare === sqName &&
           piece.color === rs.myColor &&
           !awk &&
@@ -626,32 +736,48 @@ function renderBoard() {
     });
   });
 
-  renderShrineOverlay(els.shrineLayerW, rs.effects?.shrines?.w, isFlipped);
-  renderShrineOverlay(els.shrineLayerB, rs.effects?.shrines?.b, isFlipped);
+  renderFollowingDomains(rs, isFlipped);
 }
 
-function renderShrineOverlay(layerEl, shrine, isFlipped) {
-  if (!shrine || !shrine.squares || shrine.squares.length === 0) {
-    layerEl.hidden = true;
-    return;
-  }
+function renderFollowingDomains(rs, isFlipped) {
+  els.domainsLayer.innerHTML = '';
+  const domains = rs.effects?.domains || [];
+  for (const dom of domains) {
+    if (!dom.squares || dom.squares.length === 0) continue;
 
-  let minVisR = 8, minVisC = 8, maxVisR = -1, maxVisC = -1;
-  for (const sq of shrine.squares) {
-    const { r, c } = squareToRC(sq);
-    const visR = isFlipped ? 7 - r : r;
-    const visC = isFlipped ? 7 - c : c;
-    minVisR = Math.min(minVisR, visR);
-    minVisC = Math.min(minVisC, visC);
-    maxVisR = Math.max(maxVisR, visR);
-    maxVisC = Math.max(maxVisC, visC);
-  }
+    let minVisR = 8, minVisC = 8, maxVisR = -1, maxVisC = -1;
+    for (const sq of dom.squares) {
+      const { r, c } = squareToRC(sq);
+      const visR = isFlipped ? 7 - r : r;
+      const visC = isFlipped ? 7 - c : c;
+      minVisR = Math.min(minVisR, visR);
+      minVisC = Math.min(minVisC, visC);
+      maxVisR = Math.max(maxVisR, visR);
+      maxVisC = Math.max(maxVisC, visC);
+    }
 
-  layerEl.style.left = `${minVisC * 12.5}%`;
-  layerEl.style.top = `${minVisR * 12.5}%`;
-  layerEl.style.width = `${(maxVisC - minVisC + 1) * 12.5}%`;
-  layerEl.style.height = `${(maxVisR - minVisR + 1) * 12.5}%`;
-  layerEl.hidden = false;
+    const box = document.createElement('div');
+    box.className = `domain-box ${dom.type}`;
+    box.style.left = `${minVisC * 12.5}%`;
+    box.style.top = `${minVisR * 12.5}%`;
+    box.style.width = `${(maxVisC - minVisC + 1) * 12.5}%`;
+    box.style.height = `${(maxVisR - minVisR + 1) * 12.5}%`;
+
+    if (dom.type === 'shrine') {
+      const img = document.createElement('img');
+      img.src = '/assets/malevolent-shrine.svg';
+      img.alt = '';
+      box.appendChild(img);
+    }
+
+    const tag = document.createElement('span');
+    tag.className = 'domain-turns-tag';
+    const roundsLeft = Math.max(1, Math.ceil(dom.turnsLeft / 2));
+    tag.textContent = `${dom.type === 'shrine' ? '⛩️' : '🌌'} ${roundsLeft}L`;
+    box.appendChild(tag);
+
+    els.domainsLayer.appendChild(box);
+  }
 }
 
 function handleSquareClick(sqName, pieceOnSquare) {
@@ -661,25 +787,24 @@ function handleSquareClick(sqName, pieceOnSquare) {
 
   // 1. Targeting Mode for Active Anime Skill
   if (state.targeting) {
+    const validRange = computeValidRangeSquares(state.targeting);
+    if (!validRange.has(sqName)) {
+      showActionToast('Ô nằm ngoài tầm kỹ năng — hãy chạm vào ô sáng xanh!');
+      return;
+    }
     const cur = state.targeting;
     state.targeting = null;
+    state.hoveredSquare = null;
+    renderBoard();
     renderActionBar();
-    updateHoverPreview();
-
-    socket.emit('troll:skill', {
-      skill: cur.skill,
-      sourceSquare: cur.sourceSquare,
-      targetSquare: sqName,
-      axis: cur.axis
-    });
+    dispatchSkill(cur.skill, cur.sourceSquare, sqName);
     return;
   }
 
   const zaWarudo = rs.effects?.zaWarudo;
-  const frozenByEnemy = Boolean(zaWarudo && zaWarudo.movesLeft > 0 && zaWarudo.color !== rs.myColor);
-  if (frozenByEnemy) return;
+  if (zaWarudo && zaWarudo.movesLeft > 0 && zaWarudo.color !== rs.myColor) return;
 
-  // 2. Attempting a Legal Chess Move from Selected Piece (when it is my turn)
+  // 2. Legal Move Execution (Standard OR Empowered Anime Step)
   if (state.selectedSquare && rs.turn === rs.myColor) {
     const matchingMoves = (rs.legalMoves || []).filter(
       (m) => m.from === state.selectedSquare && m.to === sqName
@@ -695,7 +820,6 @@ function handleSquareClick(sqName, pieceOnSquare) {
       return;
     }
 
-    // Direct King K.O. during ZA WARUDO extra move
     if (
       zaWarudo &&
       zaWarudo.color === rs.myColor &&
@@ -708,7 +832,6 @@ function handleSquareClick(sqName, pieceOnSquare) {
       return;
     }
 
-    // Clicking an enemy Infinity-shielded Gojo while attempting to move
     const shield = rs.effects?.infinityShields?.[sqName];
     if (shield && shield.turnsLeft > 0 && shield.color !== rs.myColor) {
       effects.playInfinityBlock(sqName);
@@ -719,7 +842,7 @@ function handleSquareClick(sqName, pieceOnSquare) {
     }
   }
 
-  // 3. Selecting Own Piece (Allowed even on opponent's turn so you can Awaken / Cast Skills!)
+  // 3. Selecting Own Piece
   if (pieceOnSquare && pieceOnSquare.color === rs.myColor) {
     state.selectedSquare = state.selectedSquare === sqName ? null : sqName;
     renderBoard();
@@ -735,11 +858,9 @@ function handleSquareClick(sqName, pieceOnSquare) {
 function submitMove(from, to, promotion = undefined) {
   state.selectedSquare = null;
   socket.emit('game:move', { from, to, promotion }, (res) => {
-    if (!res?.ok && res?.error?.includes('Infinity')) {
-      effects.playInfinityBlock(to);
-    } else if (res?.ok && state.animeUnlocked) {
-      // Keep moved awakened piece selected for quick follow-up or clear cleanly
-      renderActionBar();
+    if (!res?.ok) {
+      if (res?.error?.includes('Infinity')) effects.playInfinityBlock(to);
+      else if (res?.error) showActionToast(res.error);
     }
   });
 }
@@ -750,7 +871,6 @@ function renderPlayerBars() {
 
   const selfColor = rs.myColor;
   const oppColor = selfColor === 'w' ? 'b' : 'w';
-
   const opp = rs.players[oppColor];
   const self = rs.players[selfColor];
 
@@ -821,7 +941,6 @@ function renderSidebar() {
   els.resignBtn.disabled = rs.status !== 'playing';
   els.rematchBtn.hidden = rs.status !== 'finished';
 
-  // ZA WARUDO screen state
   const timeStopped = Boolean(zw && zw.movesLeft > 0);
   document.body.classList.toggle('za-warudo-invert', timeStopped);
   effects.setTimeFreezeGrain(timeStopped);
@@ -870,9 +989,7 @@ function checkGameOverModal() {
     els.gameoverReason.textContent = `${winnerName} won by ${rs.endReason}.`;
   }
 
-  if (!els.gameoverDialog.open) {
-    els.gameoverDialog.showModal();
-  }
+  if (!els.gameoverDialog.open) els.gameoverDialog.showModal();
 }
 
 function applyRoomState(nextState) {
@@ -882,12 +999,11 @@ function applyRoomState(nextState) {
   state.roomState = nextState;
   if (nextLen > prevLen) {
     const last = nextState.moveHistory[nextLen - 1];
-    if (nextState.inCheck) {
-      effects.playChessSound('check');
-    } else if (last?.san?.includes('x')) {
-      effects.playChessSound('capture');
-    } else {
-      effects.playChessSound('move');
+    const isSkillNotation = /^[🛡️🟣🌌⏱🚧🔪⛩️⚔️🔥👊💥]/.test(last?.san || '');
+    if (!isSkillNotation) {
+      if (nextState.inCheck) effects.playChessSound('check');
+      else if (last?.san?.includes('x')) effects.playChessSound('capture');
+      else effects.playChessSound('move');
     }
   }
 
@@ -899,13 +1015,8 @@ function applyRoomState(nextState) {
 }
 
 // === SOCKET EVENTS ===
-socket.on('connect', () => {
-  els.connDot.classList.add('ok');
-});
-
-socket.on('disconnect', () => {
-  els.connDot.classList.remove('ok');
-});
+socket.on('connect', () => els.connDot.classList.add('ok'));
+socket.on('disconnect', () => els.connDot.classList.remove('ok'));
 
 socket.on('room:state', (nextState) => {
   if (state.impactHolding) {
@@ -916,7 +1027,16 @@ socket.on('room:state', (nextState) => {
 });
 
 socket.on('troll:skill', (payload) => {
-  const delayedSkills = new Set(['gojo_purple', 'dio_roadroller', 'sukuna_shrine', 'saitama_flip']);
+  const delayedSkills = new Set([
+    'gojo_purple',
+    'dio_roadroller',
+    'dio_knives',
+    'sukuna_shrine',
+    'sukuna_dismantle',
+    'sukuna_fuga',
+    'saitama_serious_punch',
+    'saitama_flip'
+  ]);
   if (delayedSkills.has(payload.skill)) {
     state.impactHolding = true;
   }
@@ -934,13 +1054,8 @@ socket.on('troll:skill', (payload) => {
   });
 });
 
-socket.on('troll:shrine_slash', (payload) => {
-  effects.playShrineSlash(payload.slashed);
-});
-
-socket.on('troll:infinity_block', (payload) => {
-  effects.playInfinityBlock(payload.square);
-});
+socket.on('troll:shrine_slash', (payload) => effects.playShrineSlash(payload.slashed));
+socket.on('troll:infinity_block', (payload) => effects.playInfinityBlock(payload.square));
 
 socket.on('troll:time_resume', () => {
   document.body.classList.remove('za-warudo-invert');
@@ -958,7 +1073,6 @@ socket.on('game:rematched', () => {
   if (els.gameoverDialog.open) els.gameoverDialog.close();
 });
 
-// Smooth 1s local clock countdown
 setInterval(() => {
   const rs = state.roomState;
   if (!rs || rs.status !== 'playing') return;
@@ -975,9 +1089,7 @@ els.createBtn.addEventListener('click', () => {
   clearLobbyError();
   const name = els.nameInput.value.trim() || 'Player1';
   socket.emit('room:create', { name }, (res) => {
-    if (!res?.ok) {
-      return showLobbyError(res?.error || 'Could not create room.');
-    }
+    if (!res?.ok) return showLobbyError(res?.error || 'Could not create room.');
     storeHostToken(res.roomId, res.hostToken);
     enterGameView(res.roomId);
     applyRoomState(res.state);
@@ -993,9 +1105,7 @@ function joinRoom(roomId) {
   const hostToken = getStoredHostToken(cleanId);
 
   socket.emit('room:join', { roomId: cleanId, name, hostToken }, (res) => {
-    if (!res?.ok) {
-      return showLobbyError(res?.error || 'Could not join room.');
-    }
+    if (!res?.ok) return showLobbyError(res?.error || 'Could not join room.');
     enterGameView(res.roomId);
     applyRoomState(res.state);
   });
@@ -1029,17 +1139,9 @@ els.soundToggleBtn.addEventListener('click', () => {
   els.soundToggleBtn.textContent = effects.soundEnabled ? '🔊 Sound: On' : '🔇 Sound: Off';
 });
 
-els.resignBtn.addEventListener('click', () => {
-  socket.emit('game:resign');
-});
-
-els.rematchBtn.addEventListener('click', () => {
-  socket.emit('game:rematch');
-});
-
-els.modalRematchBtn.addEventListener('click', () => {
-  socket.emit('game:rematch');
-});
+els.resignBtn.addEventListener('click', () => socket.emit('game:resign'));
+els.rematchBtn.addEventListener('click', () => socket.emit('game:rematch'));
+els.modalRematchBtn.addEventListener('click', () => socket.emit('game:rematch'));
 
 els.promoDialog.querySelectorAll('.promo-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1051,7 +1153,6 @@ els.promoDialog.querySelectorAll('.promo-btn').forEach((btn) => {
   });
 });
 
-// Boot: check ?room=XXXX in URL
 (function boot() {
   const urlRoom = getUrlRoomId();
   if (!urlRoom) return;
