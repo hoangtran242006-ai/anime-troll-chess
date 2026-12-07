@@ -7,18 +7,23 @@ const CAPTURE_GLYPHS = {
   b: { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
 };
 
-const PIECE_TO_CHAR = {
-  r: { key: 'gojo', name: 'Gojo Satoru', roleVi: 'Quân Xe', passiveVi: 'Bước chéo 1 ô', asset: '/assets/gojo.svg' },
-  n: { key: 'dio', name: 'DIO Brando', roleVi: 'Quân Mã', passiveVi: 'Lướt thẳng 1 ô', asset: '/assets/dio.svg' },
-  b: { key: 'sukuna', name: 'Ryomen Sukuna', roleVi: 'Quân Tượng', passiveVi: 'Bước thẳng 1 ô', asset: '/assets/sukuna.svg' },
-  p: { key: 'saitama', name: 'Saitama', roleVi: 'Quân Tốt', passiveVi: 'Đi 4 hướng 1 ô', asset: '/assets/saitama.svg' }
+const ROLE_NAMES_VI = {
+  p: 'Quân Tốt',
+  n: 'Quân Mã',
+  b: 'Quân Tượng',
+  r: 'Quân Xe',
+  q: 'Quân Hậu'
 };
 
 const CHAR_META = {
-  gojo: PIECE_TO_CHAR.r,
-  dio: PIECE_TO_CHAR.n,
-  sukuna: PIECE_TO_CHAR.b,
-  saitama: PIECE_TO_CHAR.p
+  gojo: { key: 'gojo', name: 'Gojo Satoru', passiveVi: 'Bước chéo 1 ô', asset: '/assets/anime/gojo.webp' },
+  dio: { key: 'dio', name: 'DIO Brando', passiveVi: 'Lướt thẳng 1 ô', asset: '/assets/anime/dio.webp' },
+  sukuna: { key: 'sukuna', name: 'Ryomen Sukuna', passiveVi: 'Bước thẳng 1 ô', asset: '/assets/anime/sukuna.webp' },
+  saitama: { key: 'saitama', name: 'Saitama', passiveVi: 'Bước 4 hướng 1 ô', asset: '/assets/anime/saitama.webp' },
+  madara: { key: 'madara', name: 'Uchiha Madara', passiveVi: 'Bước thẳng 1 ô', asset: '/assets/anime/madara.webp' },
+  luffy: { key: 'luffy', name: 'Luffy Gear 5', passiveVi: 'Nhảy thẳng 1 ô', asset: '/assets/anime/luffy.webp' },
+  goku: { key: 'goku', name: 'Son Goku', passiveVi: 'Bước chéo 1 ô', asset: '/assets/anime/goku.webp' },
+  jinwoo: { key: 'jinwoo', name: 'Sung Jin-Woo', passiveVi: 'Bước chéo 1 ô', asset: '/assets/anime/jinwoo.webp' }
 };
 
 const CHAR_SKILLS = {
@@ -38,8 +43,24 @@ const CHAR_SKILLS = {
     { key: 'sukuna_fuga', label: '🔥 Hỏa Tiễn Khai', instant: false, desc: 'Nổ + (hoặc 3x3 nếu có Lãnh Địa)' }
   ],
   saitama: [
-    { key: 'saitama_serious_punch', label: '👊 Đấm Nghiêm Túc', instant: false, desc: 'Sóng xung kích 3 ô phía trước' },
+    { key: 'saitama_serious_punch', label: '👊 Đấm Nghiêm Túc', instant: false, desc: 'Sóng xung kích 3 ô thẳng' },
     { key: 'saitama_flip', label: '💥 Lật Bàn 3x3', instant: false, desc: 'Lật mảng 3x3 tầm <= 2 ô' }
+  ],
+  madara: [
+    { key: 'madara_fireball', label: '🔥 Hào Hỏa Diệt Khước', instant: false, desc: 'Bức tường lửa 2x3 trước mặt' },
+    { key: 'madara_meteor', label: '☄️ Thiên Thạch 3x3', instant: false, desc: 'Gọi thiên thạch tầm 4 ô' }
+  ],
+  luffy: [
+    { key: 'luffy_lightning', label: '⚡ Thần Sấm (Choáng)', instant: false, desc: 'Diệt 1 địch + choáng 2 địch cạnh' },
+    { key: 'luffy_bajrang', label: '🥊 Bajrang Gun', instant: false, desc: 'Nghiền & đẩy lùi 3x3 tầm 3 ô' }
+  ],
+  goku: [
+    { key: 'goku_teleport', label: '⚡ Dịch Chuyển', instant: false, desc: 'Biến tới ô trống <= 5 ô + đánh cạnh' },
+    { key: 'goku_kamehameha', label: '🌊 Kamehameha', instant: false, desc: 'Chưởng 8 hướng xuyên bàn cờ' }
+  ],
+  jinwoo: [
+    { key: 'jinwoo_mutilate', label: '🗡️ Đoạt Mệnh', instant: false, desc: 'Ám sát địch trong tầm 2 ô' },
+    { key: 'jinwoo_arise', label: '👁️ ARISE!', instant: true, desc: 'Triệu hồi tối đa 2 Quân Bóng Tối' }
   ]
 };
 
@@ -103,7 +124,7 @@ const state = {
   animeUnlocked: false,
   selectedSquare: null,
   pendingPromotion: null,
-  targeting: null, // null | { skill, sourceSquare }
+  targeting: null,
   hoveredSquare: null,
   actionToast: null,
   lastModalEndedKey: null
@@ -173,31 +194,20 @@ const els = {
 });
 
 function getUrlRoomId() {
-  const params = new URLSearchParams(window.location.search);
-  return (params.get('room') || '').trim().toUpperCase();
+  return (new URLSearchParams(window.location.search).get('room') || '').trim().toUpperCase();
 }
 
 function getStoredHostToken(roomId) {
-  try {
-    return sessionStorage.getItem(`chesslive_host_${roomId}`) || null;
-  } catch {
-    return null;
-  }
+  try { return sessionStorage.getItem(`chesslive_host_${roomId}`) || null; } catch { return null; }
 }
 
 function storeHostToken(roomId, token) {
-  try {
-    sessionStorage.setItem(`chesslive_host_${roomId}`, token);
-  } catch {
-    // ignore
-  }
+  try { sessionStorage.setItem(`chesslive_host_${roomId}`, token); } catch { /* ignore */ }
 }
 
 function formatClock(ms) {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(Math.floor(totalSec / 60)).padStart(2, '0')}:${String(totalSec % 60).padStart(2, '0')}`;
 }
 
 function showLobbyError(msg) {
@@ -225,8 +235,7 @@ function enterGameView(roomId) {
   els.gameView.hidden = false;
   els.roomBadge.hidden = false;
   els.roomBadge.textContent = `Room: ${roomId}`;
-  const shareUrl = `${window.location.origin}/?room=${roomId}`;
-  els.inviteLinkInput.value = shareUrl;
+  els.inviteLinkInput.value = `${window.location.origin}/?room=${roomId}`;
   window.history.replaceState({}, '', `/?room=${roomId}`);
 }
 
@@ -302,6 +311,47 @@ window.addEventListener('keydown', (e) => {
 });
 
 // === SPATIAL RANGE & TARGET PREVIEW HELPERS ===
+function buildRayClient(sourceSq, targetSq, mode = 'ortho', maxSteps = 7) {
+  const s = squareToRC(sourceSq);
+  const t = squareToRC(targetSq);
+  const drRaw = t.r - s.r;
+  const dcRaw = t.c - s.c;
+  if (drRaw === 0 && dcRaw === 0) return [];
+
+  let dr = 0, dc = 0;
+  if (mode === 'diag') {
+    if (Math.abs(drRaw) !== Math.abs(dcRaw)) return [];
+    dr = Math.sign(drRaw);
+    dc = Math.sign(dcRaw);
+  } else if (mode === 'any8') {
+    if (drRaw !== 0 && dcRaw !== 0 && Math.abs(drRaw) !== Math.abs(dcRaw)) {
+      const absR = Math.abs(drRaw), absC = Math.abs(dcRaw);
+      if (Math.abs(absR - absC) <= 1) { dr = Math.sign(drRaw); dc = Math.sign(dcRaw); }
+      else if (absR > absC) dr = Math.sign(drRaw);
+      else dc = Math.sign(dcRaw);
+    } else {
+      dr = Math.sign(drRaw);
+      dc = Math.sign(dcRaw);
+    }
+  } else {
+    if (drRaw !== 0 && dcRaw !== 0) {
+      if (Math.abs(drRaw) >= Math.abs(dcRaw)) dr = Math.sign(drRaw);
+      else dc = Math.sign(dcRaw);
+    } else {
+      dr = Math.sign(drRaw);
+      dc = Math.sign(dcRaw);
+    }
+  }
+
+  const ray = [];
+  for (let step = 1; step <= maxSteps; step++) {
+    const sq = rcToSquare(s.r + dr * step, s.c + dc * step);
+    if (!sq) break;
+    ray.push(sq);
+  }
+  return ray;
+}
+
 function computeValidRangeSquares(targeting) {
   if (!targeting) return new Set();
   const { skill, sourceSquare } = targeting;
@@ -330,6 +380,17 @@ function computeValidRangeSquares(targeting) {
     return out;
   }
 
+  if (skill === 'goku_kamehameha') {
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      for (let step = 1; step <= 7; step++) {
+        const sq = rcToSquare(s.r + dr * step, s.c + dc * step);
+        if (!sq) break;
+        out.add(sq);
+      }
+    }
+    return out;
+  }
+
   if (skill === 'saitama_serious_punch') {
     for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       for (let step = 1; step <= 3; step++) {
@@ -341,51 +402,33 @@ function computeValidRangeSquares(targeting) {
     return out;
   }
 
-  const maxRange = skill === 'sukuna_fuga' ? 4 : skill === 'saitama_flip' ? 2 : 3;
+  const maxRange =
+    skill === 'goku_teleport' ? 5
+      : (skill === 'sukuna_fuga' || skill === 'madara_meteor' || skill === 'luffy_lightning') ? 4
+        : (skill === 'saitama_flip' || skill === 'jinwoo_mutilate') ? 2
+          : 3;
+
+  const casterPiece = getPieceOnClientBoard(sourceSquare);
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const sq = rcToSquare(r, c);
-      if (sq && chebyshevDist(sourceSquare, sq) <= maxRange) {
-        if (skill === 'dio_knives') {
-          const p = getPieceOnClientBoard(sq);
-          if (p && p.color !== state.roomState?.myColor && p.type !== 'k') out.add(sq);
-        } else {
-          out.add(sq);
+      if (!sq || sq === sourceSquare || chebyshevDist(sourceSquare, sq) > maxRange) continue;
+
+      const p = getPieceOnClientBoard(sq);
+      if (skill === 'dio_knives' || skill === 'luffy_lightning' || skill === 'jinwoo_mutilate') {
+        if (p && p.color !== state.roomState?.myColor && p.type !== 'k') {
+          if (!(skill === 'jinwoo_mutilate' && casterPiece?.type === 'p' && (r === 0 || r === 7))) {
+            out.add(sq);
+          }
         }
+      } else if (skill === 'goku_teleport') {
+        if (!p && !(casterPiece?.type === 'p' && (r === 0 || r === 7))) out.add(sq);
+      } else {
+        out.add(sq);
       }
     }
   }
   return out;
-}
-
-function buildRayClient(sourceSq, targetSq, allowDiagonal, maxSteps = 7) {
-  const s = squareToRC(sourceSq);
-  const t = squareToRC(targetSq);
-  const drRaw = t.r - s.r;
-  const dcRaw = t.c - s.c;
-  if (drRaw === 0 && dcRaw === 0) return [];
-
-  let dr = 0, dc = 0;
-  if (allowDiagonal) {
-    if (Math.abs(drRaw) !== Math.abs(dcRaw)) return [];
-    dr = Math.sign(drRaw);
-    dc = Math.sign(dcRaw);
-  } else {
-    if (drRaw !== 0 && dcRaw !== 0) {
-      if (Math.abs(drRaw) >= Math.abs(dcRaw)) dr = Math.sign(drRaw);
-      else dc = Math.sign(dcRaw);
-    } else {
-      dr = Math.sign(drRaw);
-      dc = Math.sign(dcRaw);
-    }
-  }
-  const ray = [];
-  for (let step = 1; step <= maxSteps; step++) {
-    const sq = rcToSquare(s.r + dr * step, s.c + dc * step);
-    if (!sq) break;
-    ray.push(sq);
-  }
-  return ray;
 }
 
 function computePreviewSquares(targeting, anchorSq) {
@@ -393,26 +436,41 @@ function computePreviewSquares(targeting, anchorSq) {
   const { skill, sourceSquare } = targeting;
   const { r, c } = squareToRC(anchorSq);
 
-  if (skill === 'gojo_purple') return buildRayClient(sourceSquare, anchorSq, false, 7);
-  if (skill === 'sukuna_dismantle') return buildRayClient(sourceSquare, anchorSq, true, 7);
-  if (skill === 'saitama_serious_punch') return buildRayClient(sourceSquare, anchorSq, false, 3);
-  if (skill === 'dio_knives') return chebyshevDist(sourceSquare, anchorSq) <= 3 ? [anchorSq] : [];
+  if (skill === 'gojo_purple') return buildRayClient(sourceSquare, anchorSq, 'ortho', 7);
+  if (skill === 'sukuna_dismantle') return buildRayClient(sourceSquare, anchorSq, 'diag', 7);
+  if (skill === 'goku_kamehameha') return buildRayClient(sourceSquare, anchorSq, 'any8', 7);
+  if (skill === 'saitama_serious_punch') return buildRayClient(sourceSquare, anchorSq, 'ortho', 3);
+  if (skill === 'dio_knives' || skill === 'luffy_lightning' || skill === 'jinwoo_mutilate' || skill === 'goku_teleport') {
+    return [anchorSq];
+  }
+
+  if (skill === 'madara_fireball') {
+    const s = squareToRC(sourceSquare);
+    const drRaw = r - s.r, dcRaw = c - s.c;
+    if (drRaw === 0 && dcRaw === 0) return [];
+    let dr = 0, dc = 0;
+    if (Math.abs(drRaw) >= Math.abs(dcRaw)) dr = Math.sign(drRaw);
+    else dc = Math.sign(dcRaw);
+    const out = [];
+    for (let d = 1; d <= 2; d++) {
+      for (let lat = -1; lat <= 1; lat++) {
+        const sq = rcToSquare(dr !== 0 ? s.r + dr * d : s.r + lat, dc !== 0 ? s.c + dc * d : s.c + lat);
+        if (sq) out.push(sq);
+      }
+    }
+    return out;
+  }
 
   if (skill === 'dio_roadroller') {
-    if (chebyshevDist(sourceSquare, anchorSq) > 3) return [];
-    const cr = Math.min(Math.max(r, 0), 6);
-    const cc = Math.min(Math.max(c, 0), 6);
+    const cr = Math.min(Math.max(r, 0), 6), cc = Math.min(Math.max(c, 0), 6);
     const out = [];
     for (let dr = 0; dr < 2; dr++) for (let dc = 0; dc < 2; dc++) out.push(rcToSquare(cr + dr, cc + dc));
     return out;
   }
 
   if (skill === 'sukuna_fuga') {
-    if (chebyshevDist(sourceSquare, anchorSq) > 4) return [];
     const awk = state.roomState?.awakenedSquares?.[sourceSquare];
-    const hasShrine = (state.roomState?.effects?.domains || []).some(
-      (d) => d.casterId === awk?.id && d.type === 'shrine'
-    );
+    const hasShrine = (state.roomState?.effects?.domains || []).some((d) => d.casterId === awk?.id && d.type === 'shrine');
     if (hasShrine) {
       const out = [];
       for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
@@ -421,15 +479,20 @@ function computePreviewSquares(targeting, anchorSq) {
       }
       return out;
     }
-    return [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]
-      .map(([dr, dc]) => rcToSquare(r + dr, c + dc))
-      .filter(Boolean);
+    return [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].map(([dr, dc]) => rcToSquare(r + dr, c + dc)).filter(Boolean);
   }
 
-  if (skill === 'saitama_flip') {
-    if (chebyshevDist(sourceSquare, anchorSq) > 2) return [];
-    const cr = Math.min(Math.max(r, 1), 6);
-    const cc = Math.min(Math.max(c, 1), 6);
+  if (skill === 'luffy_bajrang') {
+    const out = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const sq = rcToSquare(r + dr, c + dc);
+      if (sq) out.push(sq);
+    }
+    return out;
+  }
+
+  if (skill === 'saitama_flip' || skill === 'madara_meteor') {
+    const cr = Math.min(Math.max(r, 1), 6), cc = Math.min(Math.max(c, 1), 6);
     const out = [];
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) out.push(rcToSquare(cr + dr, cc + dc));
     return out;
@@ -448,7 +511,7 @@ function updateHoverPreview() {
   });
 }
 
-// === INDIVIDUAL PIECE AWAKEN & SKILL DISPATCH ===
+// === RANDOM AWAKENING & SKILL DISPATCH ===
 function requestAwakenPiece(square) {
   effects.unlockAllAudio();
   socket.emit('troll:awaken_piece', { square }, (res) => {
@@ -465,9 +528,7 @@ function requestAwakenPiece(square) {
 function dispatchSkill(skillKey, sourceSquare, targetSquare = undefined) {
   effects.unlockAllAudio();
   socket.emit('troll:skill', { skill: skillKey, sourceSquare, targetSquare }, (res) => {
-    if (!res?.ok && res?.error) {
-      showActionToast(res.error);
-    }
+    if (!res?.ok && res?.error) showActionToast(res.error);
   });
 }
 
@@ -483,7 +544,6 @@ function startSkillFromPiece(sourceSquare, skillDef) {
   renderActionBar();
 }
 
-// === RENDER THUMB-FRIENDLY ACTION BAR ===
 function renderActionBar() {
   const rs = state.roomState;
   if (!rs || rs.status !== 'playing' || !state.animeUnlocked) {
@@ -495,22 +555,28 @@ function renderActionBar() {
   const toastHtml = state.actionToast ? `<div class="action-error-toast">⚠️ ${state.actionToast}</div>` : '';
   const isMyTurn = rs.turn === rs.myColor;
 
-  // 1. Active Targeting Mode
   if (state.targeting) {
     els.actionBar.hidden = false;
     const prompts = {
-      gojo_purple: 'Chọn hướng thẳng (ô xanh) từ Gojo để bắn Tử Thức! (1 nước đi)',
-      dio_knives: 'Chạm vào 1 quân địch sáng xanh (tầm 3 ô) để phóng Phi Dao! (1 nước đi)',
-      dio_roadroller: 'Chạm vào ô sáng xanh (tầm 3 ô) để DIO nhảy thả Xe Lu 2x2! (1 nước đi)',
-      sukuna_dismantle: 'Chọn đường chéo sáng xanh từ Sukuna để tung Trảm / Bát! (1 nước đi)',
-      sukuna_fuga: 'Chạm ô sáng xanh (tầm 4 ô) để bắn Hỏa Tiễn Khai! (1 nước đi)',
-      saitama_serious_punch: 'Chọn 1 hướng thẳng (tầm 3 ô) để tung Đấm Nghiêm Túc! (1 nước đi)',
-      saitama_flip: 'Chạm ô sáng xanh gần Saitama (tầm <= 2 ô) để Lật Bàn 3x3! (1 nước đi)'
+      gojo_purple: 'Chọn hướng thẳng (ô xanh) từ Gojo để bắn Tử Thức!',
+      dio_knives: 'Chọn quân địch sáng xanh (tầm 3 ô) để phóng Phi Dao!',
+      dio_roadroller: 'Chọn ô sáng xanh (tầm 3 ô) để DIO nhảy thả Xe Lu 2x2!',
+      sukuna_dismantle: 'Chọn đường chéo sáng xanh từ Sukuna để tung Trảm / Bát!',
+      sukuna_fuga: 'Chọn ô sáng xanh (tầm 4 ô) để bắn Hỏa Tiễn Khai!',
+      saitama_serious_punch: 'Chọn hướng thẳng (tầm 3 ô) để tung Đấm Nghiêm Túc!',
+      saitama_flip: 'Chọn ô sáng xanh gần Saitama (tầm <= 2 ô) để Lật Bàn 3x3!',
+      madara_fireball: 'Chọn hướng (tầm 3 ô) để thổi Hào Hỏa Diệt Khước 2x3!',
+      madara_meteor: 'Chọn tâm rơi Thiên Thạch 3x3 (tầm 4 ô)!',
+      luffy_lightning: 'Chọn quân địch sáng xanh (tầm 4 ô) để giáng Thần Sấm!',
+      luffy_bajrang: 'Chọn tâm đấm Bajrang Gun 3x3 (tầm 3 ô)!',
+      goku_teleport: 'Chọn ô trống sáng xanh (tầm 5 ô) để Dịch Chuyển & đánh cạnh!',
+      goku_kamehameha: 'Chọn 1 trong 8 hướng sáng xanh để bắn Kamehameha!',
+      jinwoo_mutilate: 'Chọn quân địch sáng xanh (tầm 2 ô) để Ám Sát!'
     };
 
     els.actionBar.innerHTML = `
       ${toastHtml}
-      <span class="action-hint-text">🎯 ${prompts[state.targeting.skill] || 'Chọn mục tiêu trên bàn cờ...'}</span>
+      <span class="action-hint-text">🎯 ${prompts[state.targeting.skill] || 'Chọn mục tiêu trên bàn cờ...'} (Tính 1 nước đi)</span>
       <div class="action-bar-buttons">
         <button type="button" class="btn-action-cancel" data-cancel-target="1">✕ Hủy</button>
       </div>
@@ -523,14 +589,13 @@ function renderActionBar() {
     return;
   }
 
-  // 2. Selected Own Piece Mode
   const sq = state.selectedSquare;
   const piece = sq ? getPieceOnClientBoard(sq) : null;
   if (!sq || !piece || piece.color !== rs.myColor) {
     els.actionBar.hidden = false;
     els.actionBar.innerHTML = `
       ${toastHtml}
-      <span class="action-hint-text">✦ Chế độ Anime đã mở — Chạm Xe, Mã, Tượng hoặc Tốt của bạn để Biến Hình / Dùng Chiêu.</span>
+      <span class="action-hint-text">🎲 Chế độ Anime đã mở — Chạm bất kỳ quân cờ nào (trừ Vua) để Random Thức Tỉnh 8 Huyền Thoại!</span>
     `;
     return;
   }
@@ -538,7 +603,6 @@ function renderActionBar() {
   const awk = rs.awakenedSquares?.[sq];
   const isStunned = Boolean(rs.effects?.stunnedSquares?.[sq]);
 
-  // 2A. Awakened Piece -> Show Canon Skills with Cooldown & Turn Gating!
   if (awk && awk.color === rs.myColor) {
     const meta = CHAR_META[awk.charKey];
     const skills = CHAR_SKILLS[awk.charKey] || [];
@@ -552,7 +616,7 @@ function renderActionBar() {
     }).join('');
 
     const statusLine = isStunned
-      ? '❄️ Đang bị choáng bởi Vô Lượng Không Xứ!'
+      ? '⚡ Đang bị choáng — không thể hành động lượt này!'
       : !isMyTurn
         ? `Nội tại: ${meta.passiveVi} • Đợi đến lượt bạn`
         : `Nội tại: ${meta.passiveVi} • Chiêu = 1 nước đi`;
@@ -579,22 +643,20 @@ function renderActionBar() {
     return;
   }
 
-  // 2B. Unawakened Piece (R/N/B/P)
-  const candidateMeta = PIECE_TO_CHAR[piece.type];
-  if (candidateMeta) {
+  if (piece.type !== 'k') {
+    const roleLabel = ROLE_NAMES_VI[piece.type] || 'Quân Cờ';
     els.actionBar.hidden = false;
     els.actionBar.innerHTML = `
       ${toastHtml}
       <div class="action-bar-char">
-        <img src="${candidateMeta.asset}" alt="${candidateMeta.name}">
         <div class="action-bar-char-info">
-          <strong>${candidateMeta.roleVi} (${sq.toUpperCase()})</strong>
-          <span>Biến thành ${candidateMeta.name} (${candidateMeta.passiveVi})</span>
+          <strong>${roleLabel} (${sq.toUpperCase()})</strong>
+          <span>Gacha Ngẫu Nhiên 1 trong 8 Huyền Thoại Anime!</span>
         </div>
       </div>
       <div class="action-bar-buttons">
         <button type="button" class="btn-action-awaken" data-awaken-sq="${sq}" ${!isMyTurn || isStunned ? 'disabled' : ''}>
-          ${isMyTurn ? `⚡ Biến Hình (${candidateMeta.name})` : 'Đợi lượt của bạn để Biến Hình'}
+          ${isMyTurn ? '🎲 Biến Hình Ngẫu Nhiên!' : 'Đợi lượt của bạn để Biến Hình'}
         </button>
       </div>
     `;
@@ -607,7 +669,7 @@ function renderActionBar() {
   els.actionBar.hidden = false;
   els.actionBar.innerHTML = `
     ${toastHtml}
-    <span class="action-hint-text">Chọn Xe, Mã, Tượng hoặc Tốt để kích hoạt Biến Hình Anime.</span>
+    <span class="action-hint-text">Vua không thể biến hình — chọn quân khác để Gacha Anime!</span>
   `;
 }
 
@@ -642,6 +704,7 @@ function renderBoard() {
   );
   const scorchedSet = new Set(rs.effects?.scorched?.squares || []);
   const stunnedMap = rs.effects?.stunnedSquares || {};
+  const shadowSoldiers = rs.shadowSoldiers || {};
 
   els.board.innerHTML = '';
 
@@ -656,10 +719,9 @@ function renderBoard() {
       sqEl.className = `square ${isLight ? 'light' : 'dark'}`;
       sqEl.dataset.square = sqName;
 
-      if (rs.lastMove && (rs.lastMove.from === sqName || rs.lastMove.to === sqName)) {
-        sqEl.classList.add('last-move');
-      }
+      if (rs.lastMove && (rs.lastMove.from === sqName || rs.lastMove.to === sqName)) sqEl.classList.add('last-move');
       if (scorchedSet.has(sqName)) sqEl.classList.add('scorched');
+      if (shadowSoldiers[sqName]) sqEl.classList.add('shadow-soldier');
       if (state.selectedSquare === sqName) sqEl.classList.add(awk ? 'selected-anime' : 'selected');
       if (rs.inCheck && piece && piece.type === 'k' && piece.color === rs.turn) sqEl.classList.add('in-check');
       if (rs.effects?.infinityShields?.[sqName]?.turnsLeft > 0) sqEl.classList.add('infinity-shield');
@@ -709,13 +771,13 @@ function renderBoard() {
           state.selectedSquare === sqName &&
           piece.color === rs.myColor &&
           !awk &&
-          PIECE_TO_CHAR[piece.type] &&
+          piece.type !== 'k' &&
           !state.targeting
         ) {
           const chip = document.createElement('button');
           chip.type = 'button';
           chip.className = `piece-awaken-chip ${visualRowIdx === 0 ? 'chip-bottom' : ''}`;
-          chip.textContent = '⚡ Biến Hình';
+          chip.textContent = '🎲 Biến Hình';
           chip.addEventListener('click', (ev) => {
             ev.stopPropagation();
             requestAwakenPiece(sqName);
@@ -741,8 +803,7 @@ function renderBoard() {
 
 function renderFollowingDomains(rs, isFlipped) {
   els.domainsLayer.innerHTML = '';
-  const domains = rs.effects?.domains || [];
-  for (const dom of domains) {
+  for (const dom of rs.effects?.domains || []) {
     if (!dom.squares || dom.squares.length === 0) continue;
 
     let minVisR = 8, minVisC = 8, maxVisR = -1, maxVisC = -1;
@@ -772,10 +833,8 @@ function renderFollowingDomains(rs, isFlipped) {
 
     const tag = document.createElement('span');
     tag.className = 'domain-turns-tag';
-    const roundsLeft = Math.max(1, Math.ceil(dom.turnsLeft / 2));
-    tag.textContent = `${dom.type === 'shrine' ? '⛩️' : '🌌'} ${roundsLeft}L`;
+    tag.textContent = `${dom.type === 'shrine' ? '⛩️' : '🌌'} ${Math.max(1, Math.ceil(dom.turnsLeft / 2))}L`;
     box.appendChild(tag);
-
     els.domainsLayer.appendChild(box);
   }
 }
@@ -785,7 +844,6 @@ function handleSquareClick(sqName, pieceOnSquare) {
   const rs = state.roomState;
   if (!rs || rs.status !== 'playing') return;
 
-  // 1. Targeting Mode for Active Anime Skill
   if (state.targeting) {
     const validRange = computeValidRangeSquares(state.targeting);
     if (!validRange.has(sqName)) {
@@ -804,7 +862,6 @@ function handleSquareClick(sqName, pieceOnSquare) {
   const zaWarudo = rs.effects?.zaWarudo;
   if (zaWarudo && zaWarudo.movesLeft > 0 && zaWarudo.color !== rs.myColor) return;
 
-  // 2. Legal Move Execution (Standard OR Empowered Anime Step)
   if (state.selectedSquare && rs.turn === rs.myColor) {
     const matchingMoves = (rs.legalMoves || []).filter(
       (m) => m.from === state.selectedSquare && m.to === sqName
@@ -842,7 +899,6 @@ function handleSquareClick(sqName, pieceOnSquare) {
     }
   }
 
-  // 3. Selecting Own Piece
   if (pieceOnSquare && pieceOnSquare.color === rs.myColor) {
     state.selectedSquare = state.selectedSquare === sqName ? null : sqName;
     renderBoard();
@@ -903,18 +959,13 @@ function updateClocksDom() {
   if (!rs) return;
   const selfColor = rs.myColor;
   const oppColor = selfColor === 'w' ? 'b' : 'w';
-
   const oppMs = rs.players[oppColor].timeMs;
   const selfMs = rs.players[selfColor].timeMs;
 
   els.topClock.textContent = formatClock(oppMs);
   els.bottomClock.textContent = formatClock(selfMs);
-
-  const oppActive = rs.status === 'playing' && rs.turn === oppColor;
-  const selfActive = rs.status === 'playing' && rs.turn === selfColor;
-
-  els.topClock.classList.toggle('active', oppActive);
-  els.bottomClock.classList.toggle('active', selfActive);
+  els.topClock.classList.toggle('active', rs.status === 'playing' && rs.turn === oppColor);
+  els.bottomClock.classList.toggle('active', rs.status === 'playing' && rs.turn === selfColor);
   els.topClock.classList.toggle('low', oppMs <= 30000);
   els.bottomClock.classList.toggle('low', selfMs <= 30000);
 }
@@ -926,14 +977,10 @@ function renderSidebar() {
   els.inviteCard.hidden = rs.players.w.connected && rs.players.b.connected;
 
   const zw = rs.effects?.zaWarudo;
-  if (rs.status === 'waiting') {
-    els.turnIndicator.textContent = 'Waiting for opponent';
-  } else if (rs.status === 'finished') {
-    els.turnIndicator.textContent = 'Match Ended';
-  } else if (zw && zw.movesLeft > 0) {
-    els.turnIndicator.textContent = zw.color === rs.myColor
-      ? `ZA WARUDO (${zw.movesLeft} moves)`
-      : 'TIME STOPPED!';
+  if (rs.status === 'waiting') els.turnIndicator.textContent = 'Waiting for opponent';
+  else if (rs.status === 'finished') els.turnIndicator.textContent = 'Match Ended';
+  else if (zw && zw.movesLeft > 0) {
+    els.turnIndicator.textContent = zw.color === rs.myColor ? `ZA WARUDO (${zw.movesLeft} moves)` : 'TIME STOPPED!';
   } else {
     els.turnIndicator.textContent = rs.turn === rs.myColor ? 'Your turn' : "Opponent's turn";
   }
@@ -985,10 +1032,8 @@ function checkGameOverModal() {
   } else {
     const iWon = rs.winner === rs.myColor;
     els.gameoverTitle.textContent = iWon ? 'Victory!' : 'Defeat';
-    const winnerName = rs.players[rs.winner]?.name || 'Winner';
-    els.gameoverReason.textContent = `${winnerName} won by ${rs.endReason}.`;
+    els.gameoverReason.textContent = `${rs.players[rs.winner]?.name || 'Winner'} won by ${rs.endReason}.`;
   }
-
   if (!els.gameoverDialog.open) els.gameoverDialog.showModal();
 }
 
@@ -999,7 +1044,7 @@ function applyRoomState(nextState) {
   state.roomState = nextState;
   if (nextLen > prevLen) {
     const last = nextState.moveHistory[nextLen - 1];
-    const isSkillNotation = /^[🛡️🟣🌌⏱🚧🔪⛩️⚔️🔥👊💥]/.test(last?.san || '');
+    const isSkillNotation = /^[🛡️🟣🌌⏱🚧🔪⛩️⚔️🔥👊💥☄️⚡🥊🌊🗡️👁️]/.test(last?.san || '');
     if (!isSkillNotation) {
       if (nextState.inCheck) effects.playChessSound('check');
       else if (last?.san?.includes('x')) effects.playChessSound('capture');
@@ -1028,18 +1073,28 @@ socket.on('room:state', (nextState) => {
 
 socket.on('troll:skill', (payload) => {
   const delayedSkills = new Set([
+    'awaken_piece',
+    'gojo_infinity',
     'gojo_purple',
+    'gojo_void',
+    'dio_zawarudo',
     'dio_roadroller',
     'dio_knives',
     'sukuna_shrine',
     'sukuna_dismantle',
     'sukuna_fuga',
     'saitama_serious_punch',
-    'saitama_flip'
+    'saitama_flip',
+    'madara_fireball',
+    'madara_meteor',
+    'luffy_lightning',
+    'luffy_bajrang',
+    'goku_teleport',
+    'goku_kamehameha',
+    'jinwoo_mutilate',
+    'jinwoo_arise'
   ]);
-  if (delayedSkills.has(payload.skill)) {
-    state.impactHolding = true;
-  }
+  if (delayedSkills.has(payload.skill)) state.impactHolding = true;
 
   effects.playSkillEffect(payload, () => {
     state.impactHolding = false;
@@ -1060,7 +1115,7 @@ socket.on('troll:infinity_block', (payload) => effects.playInfinityBlock(payload
 socket.on('troll:time_resume', () => {
   document.body.classList.remove('za-warudo-invert');
   effects.setTimeFreezeGrain(false);
-  effects.showPersonaCutIn('dio', '時は動き出す…', 'THỜI GIAN ĐÃ CHẠY TRỞ LẠI!', 1100);
+  effects.showMangaCutIn('dio', '時は動き出す…', 'THỜI GIAN ĐÃ CHẠY TRỞ LẠI!', 1300);
 });
 
 socket.on('game:rematched', () => {
