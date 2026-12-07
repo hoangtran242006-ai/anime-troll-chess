@@ -13,6 +13,12 @@ const PORT = process.env.PORT || 3000;
 const INITIAL_TIME_MS = 5 * 60 * 1000; // 5:00 Blitz
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const PIECE_TO_CHAR = {
+  r: 'gojo',
+  n: 'dio',
+  b: 'sukuna',
+  p: 'saitama'
+};
 
 const app = express();
 const httpServer = createServer(app);
@@ -25,10 +31,6 @@ app.get('/vendor/chess.js', (_req, res) => {
   res.sendFile(path.join(__dirname, 'node_modules/chess.js/dist/esm/chess.js'));
 });
 
-/**
- * In-memory room store.
- * Note: Never leak `hostToken` or `secretTrollEnabled` to guest clients before transform.
- */
 const rooms = new Map();
 
 function randomId(bytes = 4) {
@@ -67,8 +69,7 @@ function buildFenFromBoard(board, turn, origFen, halfmove = 0, fullmove = 1) {
     rows.push(rowStr);
   }
 
-  // Recompute safe castling rights from original FEN + current king/rook locations
-  const origCastling = (origFen.split(/\s+/)[2] || '-');
+  const origCastling = origFen.split(/\s+/)[2] || '-';
   let castling = '';
   const wKing = board[7][4];
   const bKing = board[0][4];
@@ -86,6 +87,7 @@ function buildFenFromBoard(board, turn, origFen, halfmove = 0, fullmove = 1) {
 }
 
 function getPieceAt(chess, sq) {
+  if (!sq || sq.length !== 2) return null;
   const { r, c } = squareToRC(sq);
   const b = chess.board();
   return b[r]?.[c] || null;
@@ -150,6 +152,54 @@ function computeMaterial(chess) {
   };
 }
 
+function syncAwakenedWithBoard(room) {
+  const board = room.chess.board();
+  for (const [sq, info] of Object.entries(room.awakenedSquares)) {
+    const { r, c } = squareToRC(sq);
+    const cell = board[r]?.[c];
+    if (!cell || cell.color !== info.color || cell.type === 'k') {
+      delete room.awakenedSquares[sq];
+    }
+  }
+  for (const [sq, shield] of Object.entries(room.effects.infinityShields)) {
+    const { r, c } = squareToRC(sq);
+    const cell = board[r]?.[c];
+    if (!cell || cell.color !== shield.color || shield.turnsLeft <= 0) {
+      delete room.effects.infinityShields[sq];
+    }
+  }
+}
+
+function remapAwakenedAndShields(room, destroyedList = [], movedList = []) {
+  for (const d of destroyedList) {
+    const sq = typeof d === 'string' ? d : d.square;
+    delete room.awakenedSquares[sq];
+    delete room.effects.infinityShields[sq];
+  }
+  if (movedList.length > 0) {
+    const awkSnap = {};
+    const shieldSnap = {};
+    for (const mv of movedList) {
+      if (room.awakenedSquares[mv.from]) {
+        awkSnap[mv.to] = room.awakenedSquares[mv.from];
+        delete room.awakenedSquares[mv.from];
+      }
+      if (room.effects.infinityShields[mv.from]) {
+        shieldSnap[mv.to] = room.effects.infinityShields[mv.from];
+        delete room.effects.infinityShields[mv.from];
+      }
+    }
+    Object.assign(room.awakenedSquares, awkSnap);
+    Object.assign(room.effects.infinityShields, shieldSnap);
+  }
+  syncAwakenedWithBoard(room);
+}
+
+function isProtectedByEnemyInfinity(room, square, moverColor) {
+  const shield = room.effects.infinityShields[square];
+  return Boolean(shield && shield.turnsLeft > 0 && shield.color !== moverColor);
+}
+
 function getLegalMoves(room) {
   let raw = [];
   try {
@@ -158,38 +208,31 @@ function getLegalMoves(room) {
     raw = [];
   }
   const turn = room.chess.turn();
-  const enemyColor = turn === 'w' ? 'b' : 'w';
   return raw.filter((m) => {
     const target = getPieceAt(room.chess, m.to);
-    // Never allow chess.move() to capture a King directly
     if (target && target.type === 'k') return false;
-    // Gojo Infinity blocks Opponent from capturing Host's Rooks
-    if (
-      room.effects.infinityTurns > 0 &&
-      turn !== room.hostColor &&
-      target &&
-      target.color === room.hostColor &&
-      target.type === 'r'
-    ) {
-      return false;
-    }
-    // Check if enemy is left in weird state only when relevant
-    void enemyColor;
+    if (isProtectedByEnemyInfinity(room, m.to, turn)) return false;
     return true;
   });
 }
 
-function createRoom(hostName, secretTrollEnabled = true) {
+function createFreshEffects() {
+  return {
+    infinityShields: {}, // { [sq]: { color, turnsLeft } }
+    zaWarudo: null, // null | { color, movesLeft, sourceSquare }
+    shrines: { w: null, b: null }, // { owner, squares, anchor, turnsLeft }
+    scorched: null // null | { squares, turnsLeft }
+  };
+}
+
+function createRoom(hostName) {
   const roomId = randomId(3).toUpperCase();
   const hostToken = randomId(12);
-  const hostColor = 'w';
   const room = {
     id: roomId,
     hostToken,
-    hostColor,
-    secretTrollEnabled: Boolean(secretTrollEnabled),
     chess: new Chess(),
-    status: 'waiting', // waiting | playing | finished
+    status: 'waiting',
     winner: null,
     endReason: null,
     lastMove: null,
@@ -211,13 +254,8 @@ function createRoom(hostName, secretTrollEnabled = true) {
       }
     },
     lastTickAt: null,
-    transformed: false,
-    effects: {
-      infinityTurns: 0,
-      zaWarudoMovesLeft: 0,
-      shrine: null // { squares: string[], anchor: string, turnsLeft: number }
-    },
-    cooldowns: {}
+    awakenedSquares: {},
+    effects: createFreshEffects()
   };
   rooms.set(roomId, room);
   return room;
@@ -233,13 +271,8 @@ function resetRoomForRematch(room) {
   room.players.w.timeMs = INITIAL_TIME_MS;
   room.players.b.timeMs = INITIAL_TIME_MS;
   room.lastTickAt = room.status === 'playing' ? Date.now() : null;
-  room.transformed = false;
-  room.effects = {
-    infinityTurns: 0,
-    zaWarudoMovesLeft: 0,
-    shrine: null
-  };
-  room.cooldowns = {};
+  room.awakenedSquares = {};
+  room.effects = createFreshEffects();
 }
 
 function updateClocks(room) {
@@ -249,8 +282,7 @@ function updateClocks(room) {
   room.lastTickAt = now;
 
   const activeTurn = room.chess.turn();
-  // During ZA WARUDO, opponent clock is frozen; host clock ticks gently (or paused too for maximum troll)
-  if (room.effects.zaWarudoMovesLeft > 0 && activeTurn !== room.hostColor) {
+  if (room.effects.zaWarudo && room.effects.zaWarudo.movesLeft > 0 && activeTurn !== room.effects.zaWarudo.color) {
     return;
   }
 
@@ -262,11 +294,20 @@ function updateClocks(room) {
   }
 }
 
+function safeInCheck(chess) {
+  try {
+    return chess.inCheck();
+  } catch {
+    return false;
+  }
+}
+
 function serializeState(room, forColor) {
   updateClocks(room);
+  syncAwakenedWithBoard(room);
   const material = computeMaterial(room.chess);
-  const isHost = forColor === room.hostColor;
-  const payload = {
+
+  return {
     roomId: room.id,
     fen: room.chess.fen(),
     turn: room.chess.turn(),
@@ -293,33 +334,9 @@ function serializeState(room, forColor) {
     },
     material,
     legalMoves: room.status === 'playing' ? getLegalMoves(room) : [],
-    // Stealth rule: only reveal host-specific capabilities to the Host!
-    // Guest only sees active effects once Host triggers transformation/skills.
-    transformed: room.transformed,
-    hostColor: room.transformed || isHost ? room.hostColor : null,
-    effects: {
-      infinityTurns: room.effects.infinityTurns,
-      zaWarudoMovesLeft: room.effects.zaWarudoMovesLeft,
-      shrine: room.effects.shrine
-    }
+    awakenedSquares: room.awakenedSquares,
+    effects: room.effects
   };
-
-  if (isHost) {
-    payload.isHost = true;
-    payload.secretTrollEnabled = room.secretTrollEnabled;
-    payload.cooldowns = room.cooldowns;
-  } else {
-    payload.isHost = false;
-  }
-  return payload;
-}
-
-function safeInCheck(chess) {
-  try {
-    return chess.inCheck();
-  } catch {
-    return false;
-  }
 }
 
 function emitRoomState(room) {
@@ -331,22 +348,26 @@ function emitRoomState(room) {
   }
 }
 
-function applyShrineTrap(room) {
-  if (!room.effects.shrine || room.effects.shrine.turnsLeft <= 0) return [];
+function applyShrineTraps(room) {
   const board = room.chess.board();
-  const enemyColor = room.hostColor === 'w' ? 'b' : 'w';
-  const slashed = [];
+  const allSlashed = [];
 
-  for (const sq of room.effects.shrine.squares) {
-    const { r, c } = squareToRC(sq);
-    const piece = board[r]?.[c];
-    if (piece && piece.color === enemyColor && piece.type !== 'k') {
-      board[r][c] = null;
-      slashed.push({ square: sq, type: piece.type });
+  for (const ownerColor of ['w', 'b']) {
+    const shrine = room.effects.shrines[ownerColor];
+    if (!shrine || shrine.turnsLeft <= 0) continue;
+    const victimColor = ownerColor === 'w' ? 'b' : 'w';
+
+    for (const sq of shrine.squares) {
+      const { r, c } = squareToRC(sq);
+      const piece = board[r]?.[c];
+      if (piece && piece.color === victimColor && piece.type !== 'k') {
+        board[r][c] = null;
+        allSlashed.push({ square: sq, type: piece.type, color: piece.color, ownerColor });
+      }
     }
   }
 
-  if (slashed.length > 0) {
+  if (allSlashed.length > 0) {
     const nextFen = buildFenFromBoard(
       board,
       room.chess.turn(),
@@ -355,8 +376,9 @@ function applyShrineTrap(room) {
       room.chess.moveNumber()
     );
     room.chess.load(nextFen, { skipValidation: true });
+    remapAwakenedAndShields(room, allSlashed, []);
   }
-  return slashed;
+  return allSlashed;
 }
 
 function checkPostMoveEndConditions(room) {
@@ -380,18 +402,27 @@ function checkPostMoveEndConditions(room) {
       room.endReason = 'insufficient';
     }
   } catch {
-    // Custom boards after anime skills may skip standard draw heuristics safely
+    // Custom post-skill positions ignore standard draw heuristics safely
   }
 }
 
 function checkTurnEffectsDecay(room) {
-  if (room.effects.infinityTurns > 0) {
-    room.effects.infinityTurns = Math.max(0, room.effects.infinityTurns - 1);
+  for (const [sq, shield] of Object.entries(room.effects.infinityShields)) {
+    shield.turnsLeft -= 1;
+    if (shield.turnsLeft <= 0) delete room.effects.infinityShields[sq];
   }
-  if (room.effects.shrine) {
-    room.effects.shrine.turnsLeft -= 1;
-    if (room.effects.shrine.turnsLeft <= 0) {
-      room.effects.shrine = null;
+  for (const owner of ['w', 'b']) {
+    if (room.effects.shrines[owner]) {
+      room.effects.shrines[owner].turnsLeft -= 1;
+      if (room.effects.shrines[owner].turnsLeft <= 0) {
+        room.effects.shrines[owner] = null;
+      }
+    }
+  }
+  if (room.effects.scorched) {
+    room.effects.scorched.turnsLeft -= 1;
+    if (room.effects.scorched.turnsLeft <= 0) {
+      room.effects.scorched = null;
     }
   }
 }
@@ -426,22 +457,20 @@ io.on('connection', (socket) => {
   socket.data.roomId = null;
   socket.data.color = null;
 
-  socket.on('room:create', ({ name, secretTrollEnabled }, cb) => {
-    const room = createRoom(name, secretTrollEnabled !== false);
+  socket.on('room:create', ({ name }, cb) => {
+    const room = createRoom(name);
     room.players.w.socketId = socket.id;
     room.players.w.connected = true;
     socket.join(room.id);
     socket.data.roomId = room.id;
     socket.data.color = 'w';
 
-    if (typeof cb === 'function') {
-      cb({
-        ok: true,
-        roomId: room.id,
-        hostToken: room.hostToken,
-        state: serializeState(room, 'w')
-      });
-    }
+    cb?.({
+      ok: true,
+      roomId: room.id,
+      hostToken: room.hostToken,
+      state: serializeState(room, 'w')
+    });
   });
 
   socket.on('room:join', ({ roomId, name, hostToken }, cb) => {
@@ -454,8 +483,8 @@ io.on('connection', (socket) => {
 
     let assignedColor = null;
     if (hostToken && hostToken === room.hostToken) {
-      assignedColor = room.hostColor;
-      if (name) room.players[assignedColor].name = String(name).slice(0, 20);
+      assignedColor = 'w';
+      if (name) room.players.w.name = String(name).slice(0, 20);
     } else if (!room.players.b.connected || room.players.b.socketId === socket.id) {
       assignedColor = 'b';
       room.players.b.name = (name ? String(name).trim() : 'Guest_' + randomId(2).toUpperCase()).slice(0, 20);
@@ -491,38 +520,35 @@ io.on('connection', (socket) => {
     if (room.status !== 'playing') return cb?.({ ok: false, error: 'Game is not active.' });
     if (room.chess.turn() !== playerColor) return cb?.({ ok: false, error: 'Not your turn.' });
 
-    // Freeze Guest moves while ZA WARUDO active
-    if (room.effects.zaWarudoMovesLeft > 0 && playerColor !== room.hostColor) {
+    if (room.effects.zaWarudo && room.effects.zaWarudo.movesLeft > 0 && room.effects.zaWarudo.color !== playerColor) {
       return cb?.({ ok: false, error: 'Time is stopped!' });
     }
 
-    const targetPiece = getPieceAt(room.chess, to);
-
-    // Gojo Infinity Protection check
-    if (
-      room.effects.infinityTurns > 0 &&
-      playerColor !== room.hostColor &&
-      targetPiece &&
-      targetPiece.color === room.hostColor &&
-      targetPiece.type === 'r'
-    ) {
+    if (isProtectedByEnemyInfinity(room, to, playerColor)) {
       io.to(room.id).emit('troll:infinity_block', { square: to, attackerSquare: from });
       return cb?.({ ok: false, error: 'Blocked by Gojo Infinity!' });
     }
 
-    // Special ZA WARUDO direct King K.O. if enemy King was exposed on host's extra move
+    const targetPiece = getPieceAt(room.chess, to);
     const legal = getLegalMoves(room);
     const isNormalLegal = legal.some((m) => m.from === from && m.to === to);
+
     if (!isNormalLegal) {
-      // Allow host to K.O. exposed enemy king during ZA WARUDO if directly attacked
-      if (playerColor === room.hostColor && room.effects.zaWarudoMovesLeft > 0 && targetPiece?.type === 'k') {
+      // Allow K.O. of exposed enemy King during ZA WARUDO extra move
+      if (
+        room.effects.zaWarudo &&
+        room.effects.zaWarudo.color === playerColor &&
+        room.effects.zaWarudo.movesLeft > 0 &&
+        targetPiece?.type === 'k'
+      ) {
         try {
           const allRaw = room.chess.moves({ verbose: true });
           if (allRaw.some((m) => m.from === from && m.to === to)) {
             room.status = 'finished';
-            room.winner = room.hostColor;
+            room.winner = playerColor;
             room.endReason = 'ZA WARUDO K.O.!';
             room.lastMove = { from, to };
+            room.effects.zaWarudo = null;
             emitRoomState(room);
             return cb?.({ ok: true });
           }
@@ -539,8 +565,50 @@ io.on('connection', (socket) => {
     } catch {
       return cb?.({ ok: false, error: 'Invalid move.' });
     }
-
     if (!moveObj) return cb?.({ ok: false, error: 'Illegal move.' });
+
+    // Update awakenedSquares & infinityShields for this move (including en-passant & castling)
+    if (moveObj.flags.includes('e')) {
+      const epSq = `${moveObj.to[0]}${moveObj.from[1]}`;
+      delete room.awakenedSquares[epSq];
+      delete room.effects.infinityShields[epSq];
+    }
+    delete room.awakenedSquares[moveObj.to];
+    delete room.effects.infinityShields[moveObj.to];
+
+    if (room.awakenedSquares[moveObj.from]) {
+      room.awakenedSquares[moveObj.to] = room.awakenedSquares[moveObj.from];
+      delete room.awakenedSquares[moveObj.from];
+    }
+    if (room.effects.infinityShields[moveObj.from]) {
+      room.effects.infinityShields[moveObj.to] = room.effects.infinityShields[moveObj.from];
+      delete room.effects.infinityShields[moveObj.from];
+    }
+
+    // Castling rook transfer
+    if (moveObj.flags.includes('k')) {
+      const rFrom = moveObj.color === 'w' ? 'h1' : 'h8';
+      const rTo = moveObj.color === 'w' ? 'f1' : 'f8';
+      if (room.awakenedSquares[rFrom]) {
+        room.awakenedSquares[rTo] = room.awakenedSquares[rFrom];
+        delete room.awakenedSquares[rFrom];
+      }
+      if (room.effects.infinityShields[rFrom]) {
+        room.effects.infinityShields[rTo] = room.effects.infinityShields[rFrom];
+        delete room.effects.infinityShields[rFrom];
+      }
+    } else if (moveObj.flags.includes('q')) {
+      const rFrom = moveObj.color === 'w' ? 'a1' : 'a8';
+      const rTo = moveObj.color === 'w' ? 'd1' : 'd8';
+      if (room.awakenedSquares[rFrom]) {
+        room.awakenedSquares[rTo] = room.awakenedSquares[rFrom];
+        delete room.awakenedSquares[rFrom];
+      }
+      if (room.effects.infinityShields[rFrom]) {
+        room.effects.infinityShields[rTo] = room.effects.infinityShields[rFrom];
+        delete room.effects.infinityShields[rFrom];
+      }
+    }
 
     room.lastMove = { from: moveObj.from, to: moveObj.to };
     room.moveHistory.push({
@@ -550,36 +618,33 @@ io.on('connection', (socket) => {
       to: moveObj.to
     });
 
-    // Handle ZA WARUDO consecutive double move
+    // ZA WARUDO consecutive double move handling
     let timeResumed = false;
-    if (room.effects.zaWarudoMovesLeft > 0 && playerColor === room.hostColor) {
-      room.effects.zaWarudoMovesLeft -= 1;
-      if (room.effects.zaWarudoMovesLeft > 0) {
-        // Force turn back to Host for the 2nd consecutive move!
+    if (room.effects.zaWarudo && room.effects.zaWarudo.color === playerColor) {
+      room.effects.zaWarudo.movesLeft -= 1;
+      if (room.effects.zaWarudo.movesLeft > 0) {
         const nextFen = buildFenFromBoard(
           room.chess.board(),
-          room.hostColor,
+          playerColor,
           room.chess.fen(),
           0,
           room.chess.moveNumber()
         );
         room.chess.load(nextFen, { skipValidation: true });
       } else {
+        room.effects.zaWarudo = null;
         timeResumed = true;
       }
     }
 
-    // Apply Malevolent Shrine trap if enemy stepped into or remains in domain
-    const slashed = applyShrineTrap(room);
+    // Apply Malevolent Shrine domain slashes
+    const slashed = applyShrineTraps(room);
     if (slashed.length > 0) {
-      io.to(room.id).emit('troll:shrine_slash', {
-        slashed,
-        anchor: room.effects.shrine?.anchor,
-        squares: room.effects.shrine?.squares || []
-      });
+      io.to(room.id).emit('troll:shrine_slash', { slashed });
     }
 
     checkTurnEffectsDecay(room);
+    syncAwakenedWithBoard(room);
     checkPostMoveEndConditions(room);
 
     if (timeResumed) {
@@ -597,6 +662,7 @@ io.on('connection', (socket) => {
     room.status = 'finished';
     room.winner = playerColor === 'w' ? 'b' : 'w';
     room.endReason = 'resign';
+    room.effects.zaWarudo = null;
     emitRoomState(room);
   });
 
@@ -608,77 +674,82 @@ io.on('connection', (socket) => {
     emitRoomState(room);
   });
 
-  // === SECRET ANIME TROLL ACTIONS (HOST ONLY) ===
-  socket.on('troll:transform', (_payload, cb) => {
+  // === INDIVIDUAL PIECE AWAKENING (HOST & GUEST) ===
+  socket.on('troll:awaken_piece', ({ square }, cb) => {
     const room = rooms.get(socket.data.roomId);
-    if (!room || socket.data.color !== room.hostColor || !room.secretTrollEnabled) {
-      return cb?.({ ok: false, error: 'Unauthorized.' });
-    }
+    const playerColor = socket.data.color;
+    if (!room || !playerColor) return cb?.({ ok: false, error: 'Not in room.' });
     if (room.status !== 'playing') {
-      return cb?.({ ok: false, error: 'Wait for opponent to join first!' });
+      return cb?.({ ok: false, error: 'Chờ đối thủ vào phòng trước khi biến hình!' });
     }
-    room.transformed = true;
 
-    const board = room.chess.board();
-    const hostPieces = [];
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const p = board[r][c];
-        if (p && p.color === room.hostColor && ['r', 'n', 'b', 'p'].includes(p.type)) {
-          hostPieces.push({ square: rcToSquare(r, c), type: p.type });
-        }
-      }
+    const piece = getPieceAt(room.chess, square);
+    if (!piece || piece.color !== playerColor) {
+      return cb?.({ ok: false, error: 'Hãy chọn quân cờ của bạn.' });
     }
+    const charKey = PIECE_TO_CHAR[piece.type];
+    if (!charKey) {
+      return cb?.({ ok: false, error: 'Chỉ Xe, Mã, Tượng và Tốt mới có dạng Biến Hình Anime!' });
+    }
+    if (room.awakenedSquares[square]) {
+      return cb?.({ ok: false, error: 'Quân cờ này đã biến hình rồi!' });
+    }
+
+    room.awakenedSquares[square] = {
+      color: playerColor,
+      charKey,
+      baseType: piece.type
+    };
 
     io.to(room.id).emit('troll:skill', {
-      skill: 'transform',
-      hostColor: room.hostColor,
-      pieces: hostPieces
+      skill: 'awaken_piece',
+      color: playerColor,
+      square,
+      pieceType: piece.type,
+      charKey
     });
     emitRoomState(room);
-    cb?.({ ok: true });
+    cb?.({ ok: true, charKey, square });
   });
 
-  socket.on('troll:reset_cooldowns', (_payload, cb) => {
+  // === PER-PIECE ANIME SKILLS (HOST & GUEST) ===
+  socket.on('troll:skill', ({ skill, sourceSquare, targetSquare, axis }, cb) => {
     const room = rooms.get(socket.data.roomId);
-    if (!room || socket.data.color !== room.hostColor || !room.secretTrollEnabled) {
-      return cb?.({ ok: false });
-    }
-    room.cooldowns = {};
-    emitRoomState(room);
-    cb?.({ ok: true });
-  });
+    const playerColor = socket.data.color;
+    if (!room || !playerColor) return cb?.({ ok: false, error: 'Not in room.' });
+    if (room.status !== 'playing') return cb?.({ ok: false, error: 'Game is not active.' });
 
-  socket.on('troll:skill', ({ skill, targetSquare, axis }, cb) => {
-    const room = rooms.get(socket.data.roomId);
-    if (!room || socket.data.color !== room.hostColor || !room.secretTrollEnabled) {
-      return cb?.({ ok: false, error: 'Unauthorized.' });
-    }
-    if (room.status !== 'playing') {
-      return cb?.({ ok: false, error: 'Game is not active.' });
-    }
-    if (!room.transformed) {
-      return cb?.({ ok: false, error: 'Activate Anime Awakening first!' });
+    syncAwakenedWithBoard(room);
+    const awk = room.awakenedSquares[sourceSquare];
+    if (!awk || awk.color !== playerColor) {
+      return cb?.({ ok: false, error: 'Hãy chọn quân cờ đã biến hình của bạn!' });
     }
 
     updateClocks(room);
-    const enemyColor = room.hostColor === 'w' ? 'b' : 'w';
+    const enemyColor = playerColor === 'w' ? 'b' : 'w';
     const board = room.chess.board();
     const destroyed = [];
     const moved = [];
 
     if (skill === 'gojo_infinity') {
-      room.effects.infinityTurns = 4; // 2 full rounds
+      if (awk.charKey !== 'gojo') return cb?.({ ok: false, error: 'Cần chọn Gojo!' });
+      room.effects.infinityShields[sourceSquare] = {
+        color: playerColor,
+        turnsLeft: 4 // 2 full rounds
+      };
       io.to(room.id).emit('troll:skill', {
         skill: 'gojo_infinity',
-        hostColor: room.hostColor
+        color: playerColor,
+        sourceSquare,
+        charKey: 'gojo'
       });
       emitRoomState(room);
       return cb?.({ ok: true });
     }
 
     if (skill === 'gojo_purple') {
-      const sq = targetSquare || 'd4';
+      if (awk.charKey !== 'gojo') return cb?.({ ok: false, error: 'Cần chọn Gojo!' });
+      const sq = targetSquare || sourceSquare;
       const { r: targetR, c: targetC } = squareToRC(sq);
       const beamAxis = axis === 'rank' ? 'rank' : 'file';
       const beamSquares = [];
@@ -706,6 +777,7 @@ io.on('connection', (socket) => {
         }
       }
 
+      room.effects.scorched = { squares: beamSquares, turnsLeft: 4 };
       const nextFen = buildFenFromBoard(
         board,
         room.chess.turn(),
@@ -714,10 +786,13 @@ io.on('connection', (socket) => {
         room.chess.moveNumber()
       );
       room.chess.load(nextFen, { skipValidation: true });
+      remapAwakenedAndShields(room, destroyed, moved);
 
       io.to(room.id).emit('troll:skill', {
         skill: 'gojo_purple',
-        hostColor: room.hostColor,
+        color: playerColor,
+        charKey: 'gojo',
+        sourceSquare,
         originSquare: sq,
         axis: beamAxis,
         beamSquares,
@@ -730,10 +805,15 @@ io.on('connection', (socket) => {
     }
 
     if (skill === 'dio_zawarudo') {
-      room.effects.zaWarudoMovesLeft = 2;
+      if (awk.charKey !== 'dio') return cb?.({ ok: false, error: 'Cần chọn DIO!' });
+      room.effects.zaWarudo = {
+        color: playerColor,
+        movesLeft: 2,
+        sourceSquare
+      };
       const nextFen = buildFenFromBoard(
         board,
-        room.hostColor,
+        playerColor,
         room.chess.fen(),
         0,
         room.chess.moveNumber()
@@ -742,7 +822,9 @@ io.on('connection', (socket) => {
 
       io.to(room.id).emit('troll:skill', {
         skill: 'dio_zawarudo',
-        hostColor: room.hostColor,
+        color: playerColor,
+        charKey: 'dio',
+        sourceSquare,
         movesLeft: 2
       });
       emitRoomState(room);
@@ -750,10 +832,12 @@ io.on('connection', (socket) => {
     }
 
     if (skill === 'dio_roadroller') {
+      if (awk.charKey !== 'dio') return cb?.({ ok: false, error: 'Cần chọn DIO!' });
       const sq = targetSquare || 'd5';
       const { squares, topLeft } = build2x2Squares(sq);
 
       for (const zSq of squares) {
+        if (zSq === sourceSquare) continue; // Don't crush DIO himself
         const { r, c } = squareToRC(zSq);
         const piece = board[r][c];
         if (!piece) continue;
@@ -766,7 +850,7 @@ io.on('connection', (socket) => {
               moved.push({ from: zSq, to: rcToSquare(safeSpot.r, safeSpot.c), type: 'k' });
             }
           }
-          continue; // Never delete Kings
+          continue;
         }
         board[r][c] = null;
         destroyed.push({ square: zSq, type: piece.type, color: piece.color });
@@ -780,10 +864,13 @@ io.on('connection', (socket) => {
         room.chess.moveNumber()
       );
       room.chess.load(nextFen, { skipValidation: true });
+      remapAwakenedAndShields(room, destroyed, moved);
 
       io.to(room.id).emit('troll:skill', {
         skill: 'dio_roadroller',
-        hostColor: room.hostColor,
+        color: playerColor,
+        charKey: 'dio',
+        sourceSquare,
         topLeft,
         squares,
         destroyed,
@@ -795,12 +882,14 @@ io.on('connection', (socket) => {
     }
 
     if (skill === 'sukuna_shrine') {
-      const sq = targetSquare || 'c6';
+      if (awk.charKey !== 'sukuna') return cb?.({ ok: false, error: 'Cần chọn Sukuna!' });
+      const sq = targetSquare || 'c5';
       const { squares, topLeft } = build4x4Squares(sq);
-      room.effects.shrine = {
+      room.effects.shrines[playerColor] = {
+        owner: playerColor,
         squares,
         anchor: topLeft,
-        turnsLeft: 6 // 3 full rounds
+        turnsLeft: 6
       };
 
       for (const sSq of squares) {
@@ -821,11 +910,14 @@ io.on('connection', (socket) => {
           room.chess.moveNumber()
         );
         room.chess.load(nextFen, { skipValidation: true });
+        remapAwakenedAndShields(room, destroyed, []);
       }
 
       io.to(room.id).emit('troll:skill', {
         skill: 'sukuna_shrine',
-        hostColor: room.hostColor,
+        color: playerColor,
+        charKey: 'sukuna',
+        sourceSquare,
         topLeft,
         squares,
         destroyed
@@ -836,10 +928,10 @@ io.on('connection', (socket) => {
     }
 
     if (skill === 'saitama_flip') {
-      const sq = targetSquare || 'c6';
+      if (awk.charKey !== 'saitama') return cb?.({ ok: false, error: 'Cần chọn Saitama!' });
+      const sq = targetSquare || 'c5';
       const { squares, topLeft } = build4x4Squares(sq);
 
-      // Collect enemy pieces in the 4x4 region first
       const victims = [];
       for (const fSq of squares) {
         const { r, c } = squareToRC(fSq);
@@ -851,7 +943,6 @@ io.on('connection', (socket) => {
 
       for (const v of victims) {
         if (v.piece.type === 'k') {
-          // Toss enemy King to a random empty square elsewhere on board!
           const emptyPool = [];
           for (let nr = 0; nr < 8; nr++) {
             for (let nc = 0; nc < 8; nc++) {
@@ -870,7 +961,6 @@ io.on('connection', (socket) => {
           continue;
         }
 
-        // 65% chance flung completely off board; 35% scrambled to another empty square
         const flingOff = Math.random() < 0.65;
         if (!flingOff) {
           const validEmpty = [];
@@ -904,10 +994,13 @@ io.on('connection', (socket) => {
         room.chess.moveNumber()
       );
       room.chess.load(nextFen, { skipValidation: true });
+      remapAwakenedAndShields(room, destroyed, moved);
 
       io.to(room.id).emit('troll:skill', {
         skill: 'saitama_flip',
-        hostColor: room.hostColor,
+        color: playerColor,
+        charKey: 'saitama',
+        sourceSquare,
         topLeft,
         squares,
         destroyed,
@@ -933,7 +1026,6 @@ io.on('connection', (socket) => {
   });
 });
 
-// Periodic clock tick check for timeouts (1s interval)
 setInterval(() => {
   for (const room of rooms.values()) {
     if (room.status === 'playing') {

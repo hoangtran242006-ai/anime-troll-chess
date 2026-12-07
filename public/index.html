@@ -2,22 +2,23 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>ChessLive - Play Chess Online</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23739552'/%3E%3Cpath d='M32 14a8 8 0 0 1 5.5 13.8A9 9 0 0 1 39 36c2 4 6 7 8 12H17c2-5 6-8 8-12a9 9 0 0 1 1.5-8.2A8 8 0 0 1 32 14Z' fill='%23ebecd0'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <div id="app-shell" class="app-shell">
-    <!-- Top Compact Chess.com-style Header -->
+    <!-- Top Compact Chess.com-style Header (5-tap secret trigger on ChessLive brand) -->
     <header class="top-nav">
-      <div class="brand">
+      <div id="brand-secret-trigger" class="brand" role="button" tabindex="0" aria-label="ChessLive">
         <svg class="brand-icon" viewBox="0 0 32 32" aria-hidden="true">
           <rect width="32" height="32" rx="6" fill="#7fa650"/>
           <path d="M16 6a4.2 4.2 0 0 1 2.9 7.2 4.8 4.8 0 0 1 .9 4.3c1.1 2.3 3.2 3.8 4.2 6.5H8c1-2.7 3.1-4.2 4.2-6.5a4.8 4.8 0 0 1 .9-4.3A4.2 4.2 0 0 1 16 6Z" fill="#fff"/>
         </svg>
         <span class="brand-name">ChessLive</span>
         <span class="time-pill">5 | 0 Blitz</span>
+        <span id="overdrive-indicator" class="overdrive-dot" hidden title="Overdrive Active"></span>
       </div>
       <div class="nav-right">
         <span id="connection-dot" class="conn-dot" title="Server connected"></span>
@@ -25,7 +26,7 @@
       </div>
     </header>
 
-    <!-- Lobby View (100% authentic Chess.com look) -->
+    <!-- Lobby View (100% authentic Chess.com look — zero Anime hints) -->
     <main id="lobby-view" class="lobby-view">
       <section class="lobby-card">
         <div class="lobby-board-preview" aria-hidden="true">
@@ -79,17 +80,6 @@
           </div>
 
           <p id="lobby-error" class="error-text" hidden></p>
-
-          <!-- Discreet footer; clicking version text reveals Secret Troll Host toggle -->
-          <div class="lobby-footer">
-            <button id="stealth-mode-trigger" class="stealth-trigger" type="button" title="Fair Play Engine">
-              Standard FIDE Rules • v2.4
-            </button>
-            <label id="secret-host-option" class="secret-host-option" hidden>
-              <input id="secret-host-checkbox" type="checkbox" checked>
-              <span>Secret Troll Host Mode (Hidden Anime Panel)</span>
-            </label>
-          </div>
         </div>
       </section>
     </main>
@@ -116,18 +106,26 @@
           <div id="top-clock" class="clock">05:00</div>
         </div>
 
-        <!-- 8x8 Chessboard Container -->
+        <!-- 8x8 Chessboard Stage -->
         <div id="board-stage" class="board-stage">
           <div id="chessboard" class="chessboard" aria-label="Chessboard"></div>
-          <!-- Persistent Malevolent Shrine overlay layer -->
-          <div id="shrine-layer" class="shrine-layer" hidden></div>
-          <!-- Time Stop Overlay (visible when ZA WARUDO stops time) -->
+          <!-- Persistent Malevolent Shrine Domain Overlays (White & Black) -->
+          <div id="shrine-layer-w" class="shrine-layer" hidden>
+            <img src="/assets/malevolent-shrine.svg" alt="">
+          </div>
+          <div id="shrine-layer-b" class="shrine-layer" hidden>
+            <img src="/assets/malevolent-shrine.svg" alt="">
+          </div>
+          <!-- Time Stop Overlay -->
           <div id="timestop-overlay" class="timestop-overlay" hidden>
             <div class="timestop-badge">⏱ TIME STOPPED</div>
           </div>
         </div>
 
-        <!-- Bottom Player Bar (Self) -->
+        <!-- Touch-Friendly Anime Action Bar (Directly below chessboard, hidden unless secret unlocked) -->
+        <div id="anime-action-bar" class="anime-action-bar" hidden aria-live="polite"></div>
+
+        <!-- Bottom Player Bar (Self — 5-tap secret trigger also works on #bottom-clock) -->
         <div id="bottom-player-bar" class="player-bar">
           <div class="player-meta">
             <div id="bottom-avatar" class="avatar avatar-white" aria-hidden="true">♘</div>
@@ -143,11 +141,11 @@
               </div>
             </div>
           </div>
-          <div id="bottom-clock" class="clock">05:00</div>
+          <div id="bottom-clock" class="clock" title="Your Clock">05:00</div>
         </div>
       </div>
 
-      <!-- Right Sidebar -->
+      <!-- Right / Bottom Sidebar -->
       <aside class="sidebar">
         <div id="invite-card" class="panel-card" hidden>
           <h2 class="panel-heading">Invite a Friend</h2>
@@ -176,128 +174,29 @@
     </main>
   </div>
 
-  <!-- Full-screen VFX Layer (Canvas + Anime Cut-in Text + Road Roller Drop) -->
+  <!-- Full-screen Cinematic VFX Layer -->
   <canvas id="vfx-canvas" class="vfx-canvas" aria-hidden="true"></canvas>
+
+  <!-- Diagonal Persona / Anime Fighting Game Cut-In Banner -->
   <div id="anime-cutin" class="anime-cutin" hidden aria-hidden="true">
-    <div id="cutin-jp" class="cutin-jp"></div>
-    <div id="cutin-sub" class="cutin-sub"></div>
+    <div id="cutin-slash" class="cutin-slash">
+      <div class="cutin-speedlines"></div>
+      <div class="cutin-inner">
+        <div class="cutin-portrait-wrap">
+          <img id="cutin-avatar" src="/assets/gojo.svg" alt="">
+        </div>
+        <div class="cutin-copy">
+          <div id="cutin-jp" class="cutin-jp"></div>
+          <div id="cutin-sub" class="cutin-sub"></div>
+        </div>
+      </div>
+    </div>
   </div>
+
+  <!-- Giant 3D Steamroller Prop -->
   <div id="roadroller-prop" class="roadroller-prop" hidden aria-hidden="true">
     <img src="/assets/road-roller.svg" alt="">
   </div>
-
-  <!-- Host-Only Discreet Secret Toggle + Floating Control Panel (never mounted for Guest) -->
-  <button id="secret-panel-toggle" class="secret-panel-toggle" type="button" hidden title="Toggle Secret Controls (`)">
-    ✦
-  </button>
-
-  <section id="troll-panel" class="troll-panel" hidden aria-label="Secret Control Panel">
-    <header class="troll-panel-header">
-      <div>
-        <span class="troll-badge">HOST SECRET</span>
-        <h3>ANIME OVERDRIVE</h3>
-      </div>
-      <button id="close-troll-panel" class="troll-close-btn" type="button" aria-label="Hide panel">✕</button>
-    </header>
-
-    <div id="transform-block" class="troll-section">
-      <button id="btn-transform" class="btn-awaken" type="button">
-        ⚡ KÍCH HOẠT BIẾN HÌNH ANIME
-      </button>
-      <p class="troll-hint">Biến hình Xe, Mã, Tượng, Tốt sang dạng Anime & mở khóa tuyệt kỹ phá luật.</p>
-    </div>
-
-    <div id="skills-block" class="troll-skills" hidden>
-      <div id="targeting-banner" class="targeting-banner" hidden>
-        <span id="targeting-text">Click an area on the board...</span>
-        <button id="cancel-target-btn" class="btn-ghost tiny" type="button">Cancel</button>
-      </div>
-
-      <!-- Gojo Satoru (Rook) -->
-      <div class="skill-group gojo">
-        <div class="skill-char">
-          <img src="/assets/gojo.svg" alt="Gojo Satoru">
-          <div>
-            <strong>Gojo Satoru</strong>
-            <span>Quân Xe (Rook)</span>
-          </div>
-        </div>
-        <div class="skill-buttons">
-          <button class="skill-btn" data-skill="gojo_infinity" type="button">
-            <span>∞ Vô Hạ Hạn</span>
-            <small>Miễn nhiễm 2 lượt</small>
-          </button>
-          <button class="skill-btn" data-skill="gojo_purple_rank" type="button">
-            <span>🟣 Tử Thức (Ngang)</span>
-            <small>Quét sạch cả hàng</small>
-          </button>
-          <button class="skill-btn" data-skill="gojo_purple_file" type="button">
-            <span>🟣 Tử Thức (Dọc)</span>
-            <small>Quét sạch cả cột</small>
-          </button>
-        </div>
-      </div>
-
-      <!-- DIO Brando (Knight) -->
-      <div class="skill-group dio">
-        <div class="skill-char">
-          <img src="/assets/dio.svg" alt="DIO Brando">
-          <div>
-            <strong>DIO Brando</strong>
-            <span>Quân Mã (Knight)</span>
-          </div>
-        </div>
-        <div class="skill-buttons">
-          <button class="skill-btn" data-skill="dio_zawarudo" type="button">
-            <span>⏱ ZA WARUDO!</span>
-            <small>Ngừng thời gian (Đi 2 lượt)</small>
-          </button>
-          <button class="skill-btn" data-skill="dio_roadroller" type="button">
-            <span>🚧 ROADA ROLLA DA!</span>
-            <small>Nghiền nát vùng 2x2</small>
-          </button>
-        </div>
-      </div>
-
-      <!-- Ryomen Sukuna (Bishop) -->
-      <div class="skill-group sukuna">
-        <div class="skill-char">
-          <img src="/assets/sukuna.svg" alt="Ryomen Sukuna">
-          <div>
-            <strong>Ryomen Sukuna</strong>
-            <span>Quân Tượng (Bishop)</span>
-          </div>
-        </div>
-        <div class="skill-buttons">
-          <button class="skill-btn" data-skill="sukuna_shrine" type="button">
-            <span>⛩️ Phục Ma Ngự Trù Tử</span>
-            <small>Lãnh địa 4x4 chém 3 lượt</small>
-          </button>
-        </div>
-      </div>
-
-      <!-- Saitama (Pawn) -->
-      <div class="skill-group saitama">
-        <div class="skill-char">
-          <img src="/assets/saitama.svg" alt="Saitama">
-          <div>
-            <strong>Saitama</strong>
-            <span>Quân Tốt (Pawn)</span>
-          </div>
-        </div>
-        <div class="skill-buttons">
-          <button class="skill-btn" data-skill="saitama_flip" type="button">
-            <span>💥 Serious Table Flip</span>
-            <small>Hất tung vùng 4x4</small>
-          </button>
-        </div>
-      </div>
-
-      <button id="btn-reset-cd" class="btn-ghost tiny full-width" type="button">
-        ♾️ Reset Skill Cooldowns
-      </button>
-    </div>
-  </section>
 
   <!-- Native Modal Dialog: Pawn Promotion -->
   <dialog id="promotion-dialog" aria-labelledby="promo-title">

@@ -2,20 +2,25 @@ import { Chess } from '/vendor/chess.js';
 import { EffectsEngine } from '/effects.js';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const CAPTURE_GLYPHS = {
   w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
   b: { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
 };
 
-const ANIME_ASSETS = {
-  r: '/assets/gojo.svg',
-  n: '/assets/dio.svg',
-  b: '/assets/sukuna.svg',
-  p: '/assets/saitama.svg'
+const PIECE_TO_CHAR = {
+  r: { key: 'gojo', name: 'Gojo Satoru', roleVi: 'Quân Xe', asset: '/assets/gojo.svg' },
+  n: { key: 'dio', name: 'DIO Brando', roleVi: 'Quân Mã', asset: '/assets/dio.svg' },
+  b: { key: 'sukuna', name: 'Ryomen Sukuna', roleVi: 'Quân Tượng', asset: '/assets/sukuna.svg' },
+  p: { key: 'saitama', name: 'Saitama', roleVi: 'Quân Tốt', asset: '/assets/saitama.svg' }
 };
 
-// Crisp Chess.com Neo-style inline SVGs for standard mode
+const CHAR_META = {
+  gojo: PIECE_TO_CHAR.r,
+  dio: PIECE_TO_CHAR.n,
+  sukuna: PIECE_TO_CHAR.b,
+  saitama: PIECE_TO_CHAR.p
+};
+
 function standardPieceSvg(color, type) {
   const isW = color === 'w';
   const fill = isW ? '#ffffff' : '#262421';
@@ -71,17 +76,23 @@ const chessView = new Chess();
 const state = {
   roomId: null,
   roomState: null,
+  deferredState: null,
+  impactHolding: false,
+  animeUnlocked: false, // Secret local unlock for BOTH Host & Guest!
   selectedSquare: null,
   pendingPromotion: null,
-  targetingSkill: null, // null | 'gojo_purple_rank' | 'gojo_purple_file' | 'dio_roadroller' | 'sukuna_shrine' | 'saitama_flip'
+  targeting: null, // null | { skill, sourceSquare, axis?: 'rank'|'file' }
   hoveredSquare: null,
   lastModalEndedKey: null
 };
 
-// DOM Elements
 const els = {
+  appShell: document.getElementById('app-shell'),
+  brandTrigger: document.getElementById('brand-secret-trigger'),
+  overdriveDot: document.getElementById('overdrive-indicator'),
   connDot: document.getElementById('connection-dot'),
   roomBadge: document.getElementById('room-badge'),
+
   lobbyView: document.getElementById('lobby-view'),
   gameView: document.getElementById('game-view'),
   lobbyTitle: document.getElementById('lobby-title'),
@@ -95,13 +106,12 @@ const els = {
   directJoinBtn: document.getElementById('direct-join-btn'),
   backHomeBtn: document.getElementById('back-home-btn'),
   lobbyError: document.getElementById('lobby-error'),
-  stealthTrigger: document.getElementById('stealth-mode-trigger'),
-  secretHostOption: document.getElementById('secret-host-option'),
-  secretHostCheckbox: document.getElementById('secret-host-checkbox'),
 
   board: document.getElementById('chessboard'),
-  shrineLayer: document.getElementById('shrine-layer'),
+  shrineLayerW: document.getElementById('shrine-layer-w'),
+  shrineLayerB: document.getElementById('shrine-layer-b'),
   timestopOverlay: document.getElementById('timestop-overlay'),
+  actionBar: document.getElementById('anime-action-bar'),
 
   topAvatar: document.getElementById('top-avatar'),
   topName: document.getElementById('top-name'),
@@ -129,23 +139,17 @@ const els = {
   resignBtn: document.getElementById('resign-btn'),
   rematchBtn: document.getElementById('rematch-btn'),
 
-  secretToggle: document.getElementById('secret-panel-toggle'),
-  trollPanel: document.getElementById('troll-panel'),
-  closeTrollPanel: document.getElementById('close-troll-panel'),
-  transformBlock: document.getElementById('transform-block'),
-  skillsBlock: document.getElementById('skills-block'),
-  btnTransform: document.getElementById('btn-transform'),
-  btnResetCd: document.getElementById('btn-reset-cd'),
-  targetingBanner: document.getElementById('targeting-banner'),
-  targetingText: document.getElementById('targeting-text'),
-  cancelTargetBtn: document.getElementById('cancel-target-btn'),
-
   promoDialog: document.getElementById('promotion-dialog'),
   gameoverDialog: document.getElementById('gameover-dialog'),
   gameoverTitle: document.getElementById('gameover-title'),
   gameoverReason: document.getElementById('gameover-reason'),
   modalRematchBtn: document.getElementById('modal-rematch-btn')
 };
+
+// Unlock mobile autoplay on very first touch/click anywhere on page or board
+['pointerdown', 'touchstart', 'click'].forEach((evtName) => {
+  document.addEventListener(evtName, () => effects.unlockAllAudio(), { once: true, passive: true });
+});
 
 function getUrlRoomId() {
   const params = new URLSearchParams(window.location.search);
@@ -154,7 +158,7 @@ function getUrlRoomId() {
 
 function getStoredHostToken(roomId) {
   try {
-    return localStorage.getItem(`chesslive_host_${roomId}`) || null;
+    return sessionStorage.getItem(`chesslive_host_${roomId}`) || null;
   } catch {
     return null;
   }
@@ -162,9 +166,9 @@ function getStoredHostToken(roomId) {
 
 function storeHostToken(roomId, token) {
   try {
-    localStorage.setItem(`chesslive_host_${roomId}`, token);
+    sessionStorage.setItem(`chesslive_host_${roomId}`, token);
   } catch {
-    // ignore storage errors
+    // ignore
   }
 }
 
@@ -204,17 +208,74 @@ function rcToSquare(r, c) {
   return `${FILES[c]}${8 - r}`;
 }
 
-function computePreviewSquares(skill, anchorSq) {
-  if (!anchorSq) return [];
+function getPieceOnClientBoard(sq) {
+  if (!sq || !state.roomState) return null;
+  try {
+    chessView.load(state.roomState.fen, { skipValidation: true });
+    const { r, c } = squareToRC(sq);
+    return chessView.board()[r]?.[c] || null;
+  } catch {
+    return null;
+  }
+}
+
+// === SECRET UNLOCK TRIGGER (PC & MOBILE, HOST & GUEST) ===
+function triggerSecretUnlock() {
+  effects.unlockAllAudio();
+  state.animeUnlocked = !state.animeUnlocked;
+  els.overdriveDot.hidden = !state.animeUnlocked;
+
+  if (!state.animeUnlocked) {
+    state.targeting = null;
+  } else {
+    navigator.vibrate?.(55);
+    effects.playSecretUnlockChime();
+    els.appShell.classList.remove('secret-pulse');
+    void els.appShell.offsetWidth;
+    els.appShell.classList.add('secret-pulse');
+  }
+
+  renderBoard();
+  renderActionBar();
+}
+
+function attachFiveTapTrigger(el) {
+  let taps = [];
+  el.addEventListener('pointerdown', () => {
+    const now = performance.now();
+    taps = taps.filter((t) => now - t <= 2000);
+    taps.push(now);
+    if (taps.length >= 5) {
+      taps = [];
+      triggerSecretUnlock();
+    }
+  });
+}
+
+attachFiveTapTrigger(els.brandTrigger);
+attachFiveTapTrigger(els.bottomClock);
+
+window.addEventListener('keydown', (e) => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (e.key === '~' || e.key === '`' || e.code === 'Backquote' || e.key === 'F2') {
+    e.preventDefault();
+    triggerSecretUnlock();
+  }
+});
+
+// === TARGET PREVIEW HELPERS ===
+function computePreviewSquares(targeting, anchorSq) {
+  if (!targeting || !anchorSq) return [];
   const { r, c } = squareToRC(anchorSq);
 
-  if (skill === 'gojo_purple_rank') {
-    return Array.from({ length: 8 }, (_, col) => rcToSquare(r, col));
-  }
-  if (skill === 'gojo_purple_file') {
+  if (targeting.skill === 'gojo_purple') {
+    if (targeting.axis === 'rank') {
+      return Array.from({ length: 8 }, (_, col) => rcToSquare(r, col));
+    }
     return Array.from({ length: 8 }, (_, row) => rcToSquare(row, c));
   }
-  if (skill === 'dio_roadroller') {
+  if (targeting.skill === 'dio_roadroller') {
     const cr = Math.min(Math.max(r, 0), 6);
     const cc = Math.min(Math.max(c, 0), 6);
     const out = [];
@@ -223,7 +284,7 @@ function computePreviewSquares(skill, anchorSq) {
     }
     return out;
   }
-  if (skill === 'sukuna_shrine' || skill === 'saitama_flip') {
+  if (targeting.skill === 'sukuna_shrine' || targeting.skill === 'saitama_flip') {
     const cr = Math.min(Math.max(r, 0), 4);
     const cc = Math.min(Math.max(c, 0), 4);
     const out = [];
@@ -237,8 +298,8 @@ function computePreviewSquares(skill, anchorSq) {
 
 function updateHoverPreview() {
   const previewSet = new Set(
-    state.targetingSkill && state.hoveredSquare
-      ? computePreviewSquares(state.targetingSkill, state.hoveredSquare)
+    state.targeting && state.hoveredSquare
+      ? computePreviewSquares(state.targeting, state.hoveredSquare)
       : []
   );
   els.board.querySelectorAll('.square').forEach((el) => {
@@ -246,6 +307,193 @@ function updateHoverPreview() {
   });
 }
 
+// === INDIVIDUAL PIECE AWAKEN & SKILL DISPATCH ===
+function requestAwakenPiece(square) {
+  effects.unlockAllAudio();
+  socket.emit('troll:awaken_piece', { square }, (res) => {
+    if (res?.ok) {
+      state.selectedSquare = square;
+      renderBoard();
+      renderActionBar();
+    }
+  });
+}
+
+function startSkillFromPiece(sourceSquare, skillKey) {
+  effects.unlockAllAudio();
+  if (skillKey === 'gojo_infinity' || skillKey === 'dio_zawarudo') {
+    socket.emit('troll:skill', { skill: skillKey, sourceSquare });
+    return;
+  }
+  if (skillKey === 'gojo_purple_rank') {
+    state.targeting = { skill: 'gojo_purple', sourceSquare, axis: 'rank' };
+    state.hoveredSquare = sourceSquare;
+  } else if (skillKey === 'gojo_purple_file') {
+    state.targeting = { skill: 'gojo_purple', sourceSquare, axis: 'file' };
+    state.hoveredSquare = sourceSquare;
+  } else {
+    state.targeting = { skill: skillKey, sourceSquare };
+    state.hoveredSquare = null;
+  }
+  renderActionBar();
+  updateHoverPreview();
+}
+
+// === RENDER THUMB-FRIENDLY ACTION BAR ===
+function renderActionBar() {
+  const rs = state.roomState;
+  if (!rs || rs.status !== 'playing' || !state.animeUnlocked) {
+    els.actionBar.hidden = true;
+    els.actionBar.innerHTML = '';
+    return;
+  }
+
+  // 1. Active Targeting Mode
+  if (state.targeting) {
+    els.actionBar.hidden = false;
+    const { skill, sourceSquare, axis } = state.targeting;
+    const promptMap = {
+      gojo_purple: axis === 'rank'
+        ? 'Chạm vào 1 ô trên bàn cờ để bắn Tử Thức NGANG!'
+        : 'Chạm vào 1 ô trên bàn cờ để bắn Tử Thức DỌC!',
+      dio_roadroller: 'Chạm vào vùng 2x2 trên bàn cờ để thả Xe Lu!',
+      sukuna_shrine: 'Chạm vào vùng 4x4 trên bàn cờ để mở Lãnh Địa Phục Ma!',
+      saitama_flip: 'Chạm vào vùng 4x4 trên bàn cờ để Nghiêm Túc Lật Bàn!'
+    };
+
+    els.actionBar.innerHTML = `
+      <span class="action-hint-text">🎯 ${promptMap[skill] || 'Chọn mục tiêu trên bàn cờ...'}</span>
+      <div class="action-bar-buttons">
+        ${skill === 'gojo_purple' ? `
+          <button type="button" class="btn-action-skill ${axis === 'rank' ? 'active-axis' : ''}" data-axis="rank">↔ Ngang</button>
+          <button type="button" class="btn-action-skill ${axis === 'file' ? 'active-axis' : ''}" data-axis="file">↕ Dọc</button>
+          <button type="button" class="btn-action-skill" data-fire-now="1">🟣 Khai Hỏa Ngay!</button>
+        ` : ''}
+        <button type="button" class="btn-action-cancel" data-cancel-target="1">✕ Hủy</button>
+      </div>
+    `;
+
+    els.actionBar.querySelectorAll('[data-axis]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!state.targeting) return;
+        state.targeting.axis = btn.dataset.axis;
+        state.hoveredSquare = state.hoveredSquare || sourceSquare;
+        renderActionBar();
+        updateHoverPreview();
+      });
+    });
+
+    els.actionBar.querySelector('[data-fire-now]')?.addEventListener('click', () => {
+      const targetSq = state.hoveredSquare || sourceSquare;
+      const cur = state.targeting;
+      state.targeting = null;
+      renderActionBar();
+      updateHoverPreview();
+      socket.emit('troll:skill', {
+        skill: 'gojo_purple',
+        sourceSquare: cur.sourceSquare,
+        targetSquare: targetSq,
+        axis: cur.axis
+      });
+    });
+
+    els.actionBar.querySelector('[data-cancel-target]')?.addEventListener('click', () => {
+      state.targeting = null;
+      renderActionBar();
+      updateHoverPreview();
+    });
+    return;
+  }
+
+  // 2. Selected Own Piece Mode
+  const sq = state.selectedSquare;
+  const piece = sq ? getPieceOnClientBoard(sq) : null;
+  if (!sq || !piece || piece.color !== rs.myColor) {
+    els.actionBar.hidden = false;
+    els.actionBar.innerHTML = `
+      <span class="action-hint-text">✦ Chế độ Anime đã mở — Chạm vào Xe, Mã, Tượng hoặc Tốt của bạn để Biến Hình!</span>
+    `;
+    return;
+  }
+
+  const awk = rs.awakenedSquares?.[sq];
+
+  // 2A. Piece is ALREADY awakened -> show character skills!
+  if (awk && awk.color === rs.myColor) {
+    const meta = CHAR_META[awk.charKey];
+    let skillButtonsHtml = '';
+
+    if (awk.charKey === 'gojo') {
+      skillButtonsHtml = `
+        <button type="button" class="btn-action-skill" data-cast="gojo_infinity">🛡️ Vô Hạ Hạn</button>
+        <button type="button" class="btn-action-skill" data-cast="gojo_purple_rank">🟣 Tử Thức (Ngang)</button>
+        <button type="button" class="btn-action-skill" data-cast="gojo_purple_file">🟣 Tử Thức (Dọc)</button>
+      `;
+    } else if (awk.charKey === 'dio') {
+      skillButtonsHtml = `
+        <button type="button" class="btn-action-skill" data-cast="dio_zawarudo">⏱ ZA WARUDO!</button>
+        <button type="button" class="btn-action-skill" data-cast="dio_roadroller">🚧 ROADA ROLLA (2x2)</button>
+      `;
+    } else if (awk.charKey === 'sukuna') {
+      skillButtonsHtml = `
+        <button type="button" class="btn-action-skill" data-cast="sukuna_shrine">⛩️ Lãnh Địa Phục Ma (4x4)</button>
+      `;
+    } else if (awk.charKey === 'saitama') {
+      skillButtonsHtml = `
+        <button type="button" class="btn-action-skill" data-cast="saitama_flip">💥 Nghiêm Túc Lật Bàn (4x4)</button>
+      `;
+    }
+
+    els.actionBar.hidden = false;
+    els.actionBar.innerHTML = `
+      <div class="action-bar-char">
+        <img src="${meta.asset}" alt="${meta.name}">
+        <div class="action-bar-char-info">
+          <strong>${meta.name} (${sq.toUpperCase()})</strong>
+          <span>Chọn tuyệt kỹ để tung chiêu</span>
+        </div>
+      </div>
+      <div class="action-bar-buttons">${skillButtonsHtml}</div>
+    `;
+
+    els.actionBar.querySelectorAll('[data-cast]').forEach((btn) => {
+      btn.addEventListener('click', () => startSkillFromPiece(sq, btn.dataset.cast));
+    });
+    return;
+  }
+
+  // 2B. Piece is NOT awakened yet -> show Awaken button if R/N/B/P
+  const candidateMeta = PIECE_TO_CHAR[piece.type];
+  if (candidateMeta) {
+    els.actionBar.hidden = false;
+    els.actionBar.innerHTML = `
+      <div class="action-bar-char">
+        <img src="${candidateMeta.asset}" alt="${candidateMeta.name}">
+        <div class="action-bar-char-info">
+          <strong>${candidateMeta.roleVi} (${sq.toUpperCase()})</strong>
+          <span>Hóa thân thành ${candidateMeta.name}</span>
+        </div>
+      </div>
+      <div class="action-bar-buttons">
+        <button type="button" class="btn-action-awaken" data-awaken-sq="${sq}">
+          ⚡ Biến Hình Anime (${candidateMeta.name})
+        </button>
+      </div>
+    `;
+    els.actionBar.querySelector('[data-awaken-sq]')?.addEventListener('click', () => {
+      requestAwakenPiece(sq);
+    });
+    return;
+  }
+
+  // 2C. King or standard Queen selected
+  els.actionBar.hidden = false;
+  els.actionBar.innerHTML = `
+    <span class="action-hint-text">Chọn Xe, Mã, Tượng hoặc Tốt để kích hoạt Biến Hình Anime.</span>
+  `;
+}
+
+// === RENDER CHESSBOARD ===
 function renderBoard() {
   const rs = state.roomState;
   if (!rs) return;
@@ -262,7 +510,7 @@ function renderBoard() {
   const colOrder = isFlipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
   const legalFromSelected = new Map();
-  if (state.selectedSquare) {
+  if (state.selectedSquare && rs.turn === rs.myColor) {
     for (const m of rs.legalMoves || []) {
       if (m.from === state.selectedSquare) {
         legalFromSelected.set(m.to, m);
@@ -271,10 +519,12 @@ function renderBoard() {
   }
 
   const previewSet = new Set(
-    state.targetingSkill && state.hoveredSquare
-      ? computePreviewSquares(state.targetingSkill, state.hoveredSquare)
+    state.targeting && state.hoveredSquare
+      ? computePreviewSquares(state.targeting, state.hoveredSquare)
       : []
   );
+
+  const scorchedSet = new Set(rs.effects?.scorched?.squares || []);
 
   els.board.innerHTML = '';
 
@@ -283,6 +533,7 @@ function renderBoard() {
       const sqName = rcToSquare(r, c);
       const isLight = (r + c) % 2 === 0;
       const piece = boardArr[r][c];
+      const awk = rs.awakenedSquares?.[sqName];
 
       const sqEl = document.createElement('div');
       sqEl.className = `square ${isLight ? 'light' : 'dark'}`;
@@ -291,18 +542,16 @@ function renderBoard() {
       if (rs.lastMove && (rs.lastMove.from === sqName || rs.lastMove.to === sqName)) {
         sqEl.classList.add('last-move');
       }
+      if (scorchedSet.has(sqName)) {
+        sqEl.classList.add('scorched');
+      }
       if (state.selectedSquare === sqName) {
-        sqEl.classList.add('selected');
+        sqEl.classList.add(awk ? 'selected-anime' : 'selected');
       }
       if (rs.inCheck && piece && piece.type === 'k' && piece.color === rs.turn) {
         sqEl.classList.add('in-check');
       }
-      if (
-        rs.effects?.infinityTurns > 0 &&
-        piece &&
-        piece.color === rs.hostColor &&
-        piece.type === 'r'
-      ) {
+      if (rs.effects?.infinityShields?.[sqName]?.turnsLeft > 0) {
         sqEl.classList.add('infinity-shield');
       }
       if (previewSet.has(sqName)) {
@@ -314,7 +563,7 @@ function renderBoard() {
         sqEl.classList.add(piece ? 'hint-capture' : 'hint-dot');
       }
 
-      // Corner Coordinates
+      // Coordinates
       if (visualColIdx === 0) {
         const rankLabel = document.createElement('span');
         rankLabel.className = 'coord-rank';
@@ -328,29 +577,45 @@ function renderBoard() {
         sqEl.appendChild(fileLabel);
       }
 
-      // Piece Rendering (Standard vs Transformed Anime)
+      // Piece SVG or Individual Awakened Anime Portrait
       if (piece) {
         const pieceEl = document.createElement('div');
-        const isAnime =
-          rs.transformed &&
-          rs.hostColor &&
-          piece.color === rs.hostColor &&
-          ANIME_ASSETS[piece.type];
-
-        pieceEl.className = `piece ${isAnime ? 'anime-piece' : ''}`;
-        if (isAnime) {
+        if (awk && CHAR_META[awk.charKey]) {
+          pieceEl.className = `piece anime-piece team-${piece.color}`;
           const img = document.createElement('img');
-          img.src = ANIME_ASSETS[piece.type];
-          img.alt = `${piece.color}${piece.type}`;
+          img.src = CHAR_META[awk.charKey].asset;
+          img.alt = CHAR_META[awk.charKey].name;
           pieceEl.appendChild(img);
         } else {
+          pieceEl.className = 'piece';
           pieceEl.innerHTML = standardPieceSvg(piece.color, piece.type);
         }
         sqEl.appendChild(pieceEl);
+
+        // On-Piece Floating "⚡ Biến Hình" Halo Chip when selected & unawakened!
+        if (
+          state.animeUnlocked &&
+          rs.status === 'playing' &&
+          state.selectedSquare === sqName &&
+          piece.color === rs.myColor &&
+          !awk &&
+          PIECE_TO_CHAR[piece.type] &&
+          !state.targeting
+        ) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = `piece-awaken-chip ${visualRowIdx === 0 ? 'chip-bottom' : ''}`;
+          chip.textContent = '⚡ Biến Hình';
+          chip.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            requestAwakenPiece(sqName);
+          });
+          sqEl.appendChild(chip);
+        }
       }
 
       sqEl.addEventListener('pointerenter', () => {
-        if (state.targetingSkill) {
+        if (state.targeting) {
           state.hoveredSquare = sqName;
           updateHoverPreview();
         }
@@ -361,13 +626,13 @@ function renderBoard() {
     });
   });
 
-  renderShrineOverlay(rs, isFlipped);
+  renderShrineOverlay(els.shrineLayerW, rs.effects?.shrines?.w, isFlipped);
+  renderShrineOverlay(els.shrineLayerB, rs.effects?.shrines?.b, isFlipped);
 }
 
-function renderShrineOverlay(rs, isFlipped) {
-  const shrine = rs.effects?.shrine;
+function renderShrineOverlay(layerEl, shrine, isFlipped) {
   if (!shrine || !shrine.squares || shrine.squares.length === 0) {
-    els.shrineLayer.hidden = true;
+    layerEl.hidden = true;
     return;
   }
 
@@ -382,46 +647,40 @@ function renderShrineOverlay(rs, isFlipped) {
     maxVisC = Math.max(maxVisC, visC);
   }
 
-  els.shrineLayer.style.left = `${minVisC * 12.5}%`;
-  els.shrineLayer.style.top = `${minVisR * 12.5}%`;
-  els.shrineLayer.style.width = `${(maxVisC - minVisC + 1) * 12.5}%`;
-  els.shrineLayer.style.height = `${(maxVisR - minVisR + 1) * 12.5}%`;
-  if (!els.shrineLayer.querySelector('img')) {
-    const img = document.createElement('img');
-    img.src = '/assets/malevolent-shrine.svg';
-    img.alt = '';
-    els.shrineLayer.appendChild(img);
-  }
-  els.shrineLayer.hidden = false;
+  layerEl.style.left = `${minVisC * 12.5}%`;
+  layerEl.style.top = `${minVisR * 12.5}%`;
+  layerEl.style.width = `${(maxVisC - minVisC + 1) * 12.5}%`;
+  layerEl.style.height = `${(maxVisR - minVisR + 1) * 12.5}%`;
+  layerEl.hidden = false;
 }
 
 function handleSquareClick(sqName, pieceOnSquare) {
+  effects.unlockAllAudio();
   const rs = state.roomState;
   if (!rs || rs.status !== 'playing') return;
 
-  // 1. If Host is aiming an area/beam skill
-  if (state.targetingSkill && rs.isHost) {
-    const skillChoice = state.targetingSkill;
-    state.targetingSkill = null;
-    els.targetingBanner.hidden = true;
+  // 1. Targeting Mode for Active Anime Skill
+  if (state.targeting) {
+    const cur = state.targeting;
+    state.targeting = null;
+    renderActionBar();
     updateHoverPreview();
 
-    if (skillChoice === 'gojo_purple_rank') {
-      socket.emit('troll:skill', { skill: 'gojo_purple', targetSquare: sqName, axis: 'rank' });
-    } else if (skillChoice === 'gojo_purple_file') {
-      socket.emit('troll:skill', { skill: 'gojo_purple', targetSquare: sqName, axis: 'file' });
-    } else {
-      socket.emit('troll:skill', { skill: skillChoice, targetSquare: sqName });
-    }
+    socket.emit('troll:skill', {
+      skill: cur.skill,
+      sourceSquare: cur.sourceSquare,
+      targetSquare: sqName,
+      axis: cur.axis
+    });
     return;
   }
 
-  // 2. Normal Chess Move handling
-  if (rs.turn !== rs.myColor) return;
-  if (rs.effects?.zaWarudoMovesLeft > 0 && !rs.isHost) return;
+  const zaWarudo = rs.effects?.zaWarudo;
+  const frozenByEnemy = Boolean(zaWarudo && zaWarudo.movesLeft > 0 && zaWarudo.color !== rs.myColor);
+  if (frozenByEnemy) return;
 
-  // If clicking a legal target from selected square
-  if (state.selectedSquare) {
+  // 2. Attempting a Legal Chess Move from Selected Piece (when it is my turn)
+  if (state.selectedSquare && rs.turn === rs.myColor) {
     const matchingMoves = (rs.legalMoves || []).filter(
       (m) => m.from === state.selectedSquare && m.to === sqName
     );
@@ -436,10 +695,11 @@ function handleSquareClick(sqName, pieceOnSquare) {
       return;
     }
 
-    // Special ZA WARUDO direct King K.O. check
+    // Direct King K.O. during ZA WARUDO extra move
     if (
-      rs.isHost &&
-      rs.effects?.zaWarudoMovesLeft > 0 &&
+      zaWarudo &&
+      zaWarudo.color === rs.myColor &&
+      zaWarudo.movesLeft > 0 &&
       pieceOnSquare &&
       pieceOnSquare.type === 'k' &&
       pieceOnSquare.color !== rs.myColor
@@ -447,29 +707,29 @@ function handleSquareClick(sqName, pieceOnSquare) {
       submitMove(state.selectedSquare, sqName);
       return;
     }
+
+    // Clicking an enemy Infinity-shielded Gojo while attempting to move
+    const shield = rs.effects?.infinityShields?.[sqName];
+    if (shield && shield.turnsLeft > 0 && shield.color !== rs.myColor) {
+      effects.playInfinityBlock(sqName);
+      state.selectedSquare = null;
+      renderBoard();
+      renderActionBar();
+      return;
+    }
   }
 
-  // Select own piece
+  // 3. Selecting Own Piece (Allowed even on opponent's turn so you can Awaken / Cast Skills!)
   if (pieceOnSquare && pieceOnSquare.color === rs.myColor) {
     state.selectedSquare = state.selectedSquare === sqName ? null : sqName;
     renderBoard();
+    renderActionBar();
     return;
-  }
-
-  // If opponent clicked a Gojo Infinity-protected Rook while a piece was selected
-  if (
-    state.selectedSquare &&
-    rs.effects?.infinityTurns > 0 &&
-    !rs.isHost &&
-    pieceOnSquare &&
-    pieceOnSquare.color === rs.hostColor &&
-    pieceOnSquare.type === 'r'
-  ) {
-    effects.playInfinityBlock(sqName);
   }
 
   state.selectedSquare = null;
   renderBoard();
+  renderActionBar();
 }
 
 function submitMove(from, to, promotion = undefined) {
@@ -477,6 +737,9 @@ function submitMove(from, to, promotion = undefined) {
   socket.emit('game:move', { from, to, promotion }, (res) => {
     if (!res?.ok && res?.error?.includes('Infinity')) {
       effects.playInfinityBlock(to);
+    } else if (res?.ok && state.animeUnlocked) {
+      // Keep moved awakened piece selected for quick follow-up or clear cleanly
+      renderActionBar();
     }
   });
 }
@@ -503,7 +766,6 @@ function renderPlayerBars() {
   els.bottomElo.textContent = `(${self.elo})`;
   els.bottomDot.classList.toggle('online', Boolean(self.connected));
 
-  // Captured pieces & material advantage (+38 possible!)
   const oppCapturedList = rs.material?.capturedBy?.[oppColor] || [];
   const selfCapturedList = rs.material?.capturedBy?.[selfColor] || [];
   els.topCaptured.textContent = oppCapturedList.map((t) => CAPTURE_GLYPHS[selfColor][t] || '').join('');
@@ -541,17 +803,16 @@ function renderSidebar() {
   const rs = state.roomState;
   if (!rs) return;
 
-  // Show invite card only while waiting for opponent
   els.inviteCard.hidden = rs.players.w.connected && rs.players.b.connected;
 
-  // Turn pill
+  const zw = rs.effects?.zaWarudo;
   if (rs.status === 'waiting') {
     els.turnIndicator.textContent = 'Waiting for opponent';
   } else if (rs.status === 'finished') {
     els.turnIndicator.textContent = 'Match Ended';
-  } else if (rs.effects?.zaWarudoMovesLeft > 0) {
-    els.turnIndicator.textContent = rs.isHost
-      ? `ZA WARUDO (${rs.effects.zaWarudoMovesLeft} moves)`
+  } else if (zw && zw.movesLeft > 0) {
+    els.turnIndicator.textContent = zw.color === rs.myColor
+      ? `ZA WARUDO (${zw.movesLeft} moves)`
       : 'TIME STOPPED!';
   } else {
     els.turnIndicator.textContent = rs.turn === rs.myColor ? 'Your turn' : "Opponent's turn";
@@ -560,7 +821,12 @@ function renderSidebar() {
   els.resignBtn.disabled = rs.status !== 'playing';
   els.rematchBtn.hidden = rs.status !== 'finished';
 
-  // Move list pairs
+  // ZA WARUDO screen state
+  const timeStopped = Boolean(zw && zw.movesLeft > 0);
+  document.body.classList.toggle('za-warudo-invert', timeStopped);
+  effects.setTimeFreezeGrain(timeStopped);
+  els.timestopOverlay.hidden = !(timeStopped && zw.color !== rs.myColor);
+
   const hist = rs.moveHistory || [];
   els.moveList.innerHTML = '';
   for (let i = 0; i < hist.length; i += 2) {
@@ -580,27 +846,6 @@ function renderSidebar() {
     els.moveList.appendChild(bCell);
   }
   els.moveList.scrollTop = els.moveList.scrollHeight;
-}
-
-function renderTrollControls() {
-  const rs = state.roomState;
-  if (!rs) return;
-
-  // Strict Stealth Guard: NEVER show secret controls on Guest client!
-  const allowSecret = Boolean(rs.isHost && rs.secretTrollEnabled);
-  els.secretToggle.hidden = !allowSecret;
-  if (!allowSecret) {
-    els.trollPanel.hidden = true;
-    return;
-  }
-
-  els.transformBlock.hidden = Boolean(rs.transformed);
-  els.skillsBlock.hidden = !rs.transformed;
-
-  // ZA WARUDO visual inversion + Guest freeze overlay
-  const timeStopped = rs.effects?.zaWarudoMovesLeft > 0;
-  document.body.classList.toggle('za-warudo-invert', Boolean(timeStopped));
-  els.timestopOverlay.hidden = !(timeStopped && !rs.isHost);
 }
 
 function checkGameOverModal() {
@@ -630,16 +875,7 @@ function checkGameOverModal() {
   }
 }
 
-// === Socket Events ===
-socket.on('connect', () => {
-  els.connDot.classList.add('ok');
-});
-
-socket.on('disconnect', () => {
-  els.connDot.classList.remove('ok');
-});
-
-socket.on('room:state', (nextState) => {
+function applyRoomState(nextState) {
   const prevLen = state.roomState?.moveHistory?.length || 0;
   const nextLen = nextState.moveHistory?.length || 0;
 
@@ -658,12 +894,44 @@ socket.on('room:state', (nextState) => {
   renderPlayerBars();
   renderBoard();
   renderSidebar();
-  renderTrollControls();
+  renderActionBar();
   checkGameOverModal();
+}
+
+// === SOCKET EVENTS ===
+socket.on('connect', () => {
+  els.connDot.classList.add('ok');
+});
+
+socket.on('disconnect', () => {
+  els.connDot.classList.remove('ok');
+});
+
+socket.on('room:state', (nextState) => {
+  if (state.impactHolding) {
+    state.deferredState = nextState;
+    return;
+  }
+  applyRoomState(nextState);
 });
 
 socket.on('troll:skill', (payload) => {
-  effects.playSkillEffect(payload);
+  const delayedSkills = new Set(['gojo_purple', 'dio_roadroller', 'sukuna_shrine', 'saitama_flip']);
+  if (delayedSkills.has(payload.skill)) {
+    state.impactHolding = true;
+  }
+
+  effects.playSkillEffect(payload, () => {
+    state.impactHolding = false;
+    if (state.deferredState) {
+      const pending = state.deferredState;
+      state.deferredState = null;
+      applyRoomState(pending);
+    } else if (state.roomState) {
+      renderBoard();
+      renderActionBar();
+    }
+  });
 });
 
 socket.on('troll:shrine_slash', (payload) => {
@@ -676,51 +944,48 @@ socket.on('troll:infinity_block', (payload) => {
 
 socket.on('troll:time_resume', () => {
   document.body.classList.remove('za-warudo-invert');
-  effects.showCutIn('時は動き出す…', 'TIME HAS BEGUN TO MOVE AGAIN', '#facc15');
+  effects.setTimeFreezeGrain(false);
+  effects.showPersonaCutIn('dio', '時は動き出す…', 'THỜI GIAN ĐÃ CHẠY TRỞ LẠI!', 1100);
 });
 
 socket.on('game:rematched', () => {
   document.body.classList.remove('za-warudo-invert');
+  effects.setTimeFreezeGrain(false);
+  state.impactHolding = false;
+  state.deferredState = null;
   state.selectedSquare = null;
-  state.targetingSkill = null;
-  els.targetingBanner.hidden = true;
+  state.targeting = null;
   if (els.gameoverDialog.open) els.gameoverDialog.close();
 });
 
-// Local smooth 1s clock interpolation
+// Smooth 1s local clock countdown
 setInterval(() => {
   const rs = state.roomState;
   if (!rs || rs.status !== 'playing') return;
   const active = rs.turn;
-  if (rs.effects?.zaWarudoMovesLeft > 0 && active !== rs.hostColor) return;
+  const zw = rs.effects?.zaWarudo;
+  if (zw && zw.movesLeft > 0 && active !== zw.color) return;
   rs.players[active].timeMs = Math.max(0, rs.players[active].timeMs - 1000);
   updateClocksDom();
 }, 1000);
 
-// === UI Event Wiring ===
-els.stealthTrigger.addEventListener('click', () => {
-  els.secretHostOption.hidden = !els.secretHostOption.hidden;
-});
-
+// === UI EVENT WIRING ===
 els.createBtn.addEventListener('click', () => {
+  effects.unlockAllAudio();
   clearLobbyError();
   const name = els.nameInput.value.trim() || 'Player1';
-  const secretTrollEnabled = els.secretHostCheckbox.checked;
-  socket.emit('room:create', { name, secretTrollEnabled }, (res) => {
+  socket.emit('room:create', { name }, (res) => {
     if (!res?.ok) {
       return showLobbyError(res?.error || 'Could not create room.');
     }
     storeHostToken(res.roomId, res.hostToken);
-    state.roomState = res.state;
     enterGameView(res.roomId);
-    renderPlayerBars();
-    renderBoard();
-    renderSidebar();
-    renderTrollControls();
+    applyRoomState(res.state);
   });
 });
 
 function joinRoom(roomId) {
+  effects.unlockAllAudio();
   clearLobbyError();
   const cleanId = (roomId || '').trim().toUpperCase();
   if (!cleanId) return showLobbyError('Please enter a room code.');
@@ -731,12 +996,8 @@ function joinRoom(roomId) {
     if (!res?.ok) {
       return showLobbyError(res?.error || 'Could not join room.');
     }
-    state.roomState = res.state;
     enterGameView(res.roomId);
-    renderPlayerBars();
-    renderBoard();
-    renderSidebar();
-    renderTrollControls();
+    applyRoomState(res.state);
   });
 }
 
@@ -763,6 +1024,7 @@ els.copyLinkBtn.addEventListener('click', async () => {
 });
 
 els.soundToggleBtn.addEventListener('click', () => {
+  effects.unlockAllAudio();
   effects.soundEnabled = !effects.soundEnabled;
   els.soundToggleBtn.textContent = effects.soundEnabled ? '🔊 Sound: On' : '🔇 Sound: Off';
 });
@@ -779,7 +1041,6 @@ els.modalRematchBtn.addEventListener('click', () => {
   socket.emit('game:rematch');
 });
 
-// Pawn Promotion Dialog buttons
 els.promoDialog.querySelectorAll('.promo-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     const piece = btn.dataset.piece;
@@ -790,66 +1051,6 @@ els.promoDialog.querySelectorAll('.promo-btn').forEach((btn) => {
   });
 });
 
-// Secret Host Panel Toggle
-function toggleSecretPanel() {
-  if (!state.roomState?.isHost || !state.roomState?.secretTrollEnabled) return;
-  els.trollPanel.hidden = !els.trollPanel.hidden;
-}
-
-els.secretToggle.addEventListener('click', toggleSecretPanel);
-els.closeTrollPanel.addEventListener('click', () => {
-  els.trollPanel.hidden = true;
-});
-
-window.addEventListener('keydown', (e) => {
-  if (e.key === '`' && document.activeElement?.tagName !== 'INPUT') {
-    toggleSecretPanel();
-  }
-});
-
-els.btnTransform.addEventListener('click', () => {
-  socket.emit('troll:transform', {}, (res) => {
-    if (!res?.ok && res?.error) {
-      els.targetingBanner.hidden = false;
-      els.targetingText.textContent = res.error;
-      setTimeout(() => { els.targetingBanner.hidden = true; }, 2200);
-    }
-  });
-});
-
-els.btnResetCd.addEventListener('click', () => {
-  socket.emit('troll:reset_cooldowns');
-  document.querySelectorAll('.skill-btn').forEach((b) => { b.disabled = false; });
-});
-
-els.cancelTargetBtn.addEventListener('click', () => {
-  state.targetingSkill = null;
-  els.targetingBanner.hidden = true;
-  updateHoverPreview();
-});
-
-document.querySelectorAll('.skill-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const skill = btn.dataset.skill;
-    if (skill === 'gojo_infinity' || skill === 'dio_zawarudo') {
-      socket.emit('troll:skill', { skill });
-      return;
-    }
-
-    const labels = {
-      gojo_purple_rank: 'Chọn 1 ô trên hàng ngang để bắn Tử Thức!',
-      gojo_purple_file: 'Chọn 1 ô trên cột dọc để bắn Tử Thức!',
-      dio_roadroller: 'Chọn vùng 2x2 để thả Xe Lu ROADA ROLLA DA!',
-      sukuna_shrine: 'Chọn vùng 4x4 để mở Lãnh Địa Phục Ma!',
-      saitama_flip: 'Chọn vùng 4x4 để Lật Bàn Serious Table Flip!'
-    };
-
-    state.targetingSkill = skill;
-    els.targetingText.textContent = labels[skill] || 'Click board square...';
-    els.targetingBanner.hidden = false;
-  });
-});
-
 // Boot: check ?room=XXXX in URL
 (function boot() {
   const urlRoom = getUrlRoomId();
@@ -857,23 +1058,16 @@ document.querySelectorAll('.skill-btn').forEach((btn) => {
 
   const hostToken = getStoredHostToken(urlRoom);
   if (hostToken) {
-    // Rejoin seamlessly as Host
     socket.emit('room:join', { roomId: urlRoom, hostToken }, (res) => {
       if (res?.ok) {
-        state.roomState = res.state;
         enterGameView(res.roomId);
-        renderPlayerBars();
-        renderBoard();
-        renderSidebar();
-        renderTrollControls();
+        applyRoomState(res.state);
       }
     });
   } else {
-    // Clean Chess.com Guest Invite screen — zero troll hints
     els.createActions.hidden = true;
     els.directJoinActions.hidden = false;
     els.lobbyTitle.textContent = `Join Match #${urlRoom}`;
     els.lobbySubtitle.textContent = 'You were invited to a 5-minute Blitz chess match.';
-    els.stealthTrigger.hidden = true;
   }
 })();
