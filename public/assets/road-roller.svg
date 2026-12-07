@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140">
+  <!-- Heavy Shadow -->
+  <ellipse cx="110" cy="126" rx="95" ry="10" fill="#000000" opacity="0.45"/>
+  <!-- Main Yellow Chassis -->
+  <rect x="75" y="48" width="120" height="46" rx="6" fill="#facc15" stroke="#854d0e" stroke-width="3"/>
+  <!-- Cab -->
+  <path d="M126 16 L180 16 L190 48 L126 48 Z" fill="#eab308" stroke="#854d0e" stroke-width="3"/>
+  <rect x="136" y="22" width="40" height="22" rx="2" fill="#38bdf8" stroke="#0f172a" stroke-width="2"/>
+  <!-- Exhaust Stack -->
+  <rect x="92" y="22" width="10" height="26" rx="2" fill="#3f3f46" stroke="#18181b" stroke-width="2"/>
+  <ellipse cx="97" cy="20" rx="8" ry="4" fill="#71717a" opacity="0.65"/>
+  <!-- Hazard Stripes -->
+  <path d="M84 82 L188 82 L188 92 L84 92 Z" fill="#18181b"/>
+  <path d="M90 82 L100 92 M108 82 L118 92 M126 82 L136 92 M144 82 L154 92 M162 82 L172 92" stroke="#facc15" stroke-width="5"/>
+  <!-- Front Huge Steel Roller Drum -->
+  <rect x="20" y="66" width="64" height="58" rx="18" fill="#94a3b8" stroke="#1e293b" stroke-width="3.5"/>
+  <rect x="26" y="72" width="52" height="14" rx="6" fill="#cbd5e1" opacity="0.7"/>
+  <!-- Drum Arm -->
+  <path d="M52 95 L82 62 L92 68 L62 99 Z" fill="#ca8a04" stroke="#713f12" stroke-width="2.5"/>
+  <circle cx="52" cy="95" r="9" fill="#334155" stroke="#0f172a" stroke-width="2.5"/>
+  <!-- Rear Heavy Wheel -->
+  <circle cx="164" cy="96" r="28" fill="#18181b" stroke="#09090b" stroke-width="3"/>
+  <circle cx="164" cy="96" r="14" fill="#eab308" stroke="#854d0e" stroke-width="2.5"/>
+  <circle cx="164" cy="96" r="5" fill="#18181b"/>
+  <!-- Menacing Comic Accent -->
+  <text x="142" y="72" fill="#dc2626" font-size="14" font-weight="900" font-family="sans-serif">DIO!</text>
+</svg>

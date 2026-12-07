@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="sukunaAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.9"/>
+      <stop offset="65%" stop-color="#7f1d1d" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#09090b" stop-opacity="1"/>
+    </radialGradient>
+  </defs>
+  <circle cx="60" cy="60" r="56" fill="url(#sukunaAura)" stroke="#dc2626" stroke-width="4"/>
+  <!-- Kimono Robe -->
+  <path d="M22 108 C25 84 40 76 60 76 C80 76 95 84 98 108 Z" fill="#f8fafc"/>
+  <path d="M40 76 L60 106 L80 76 L72 74 L60 92 L48 74 Z" fill="#18181b"/>
+  <!-- Neck -->
+  <rect x="52" y="64" width="16" height="14" rx="4" fill="#f5d0b5"/>
+  <!-- Face -->
+  <path d="M38 42 C38 64 47 75 60 75 C73 75 82 64 82 42 C82 30 72 26 60 26 C48 26 38 30 38 42 Z" fill="#f5d0b5"/>
+  <!-- Spiky Pink Hair -->
+  <path d="M30 46 L24 30 L36 33 L35 16 L49 24 L59 11 L68 24 L82 14 L81 31 L95 25 L88 41 L82 44 C76 31 44 31 38 44 Z" fill="#f472b6" stroke="#9d174d" stroke-width="1.2" stroke-linejoin="round"/>
+  <!-- Sukuna Facial Curse Tattoos -->
+  <path d="M46 34 Q60 40 74 34" fill="none" stroke="#18181b" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M42 56 L47 64 L41 66" fill="none" stroke="#18181b" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M78 56 L73 64 L79 66" fill="none" stroke="#18181b" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="60" y1="54" x2="60" y2="59" stroke="#18181b" stroke-width="2"/>
+  <!-- 4 Crimson Eyes -->
+  <ellipse cx="48" cy="46" rx="4.5" ry="2" fill="#dc2626"/>
+  <ellipse cx="72" cy="46" rx="4.5" ry="2" fill="#dc2626"/>
+  <circle cx="48" cy="46" r="1.2" fill="#fef08a"/>
+  <circle cx="72" cy="46" r="1.2" fill="#fef08a"/>
+  <ellipse cx="47" cy="52" rx="3.5" ry="1.6" fill="#dc2626"/>
+  <ellipse cx="73" cy="52" rx="3.5" ry="1.6" fill="#dc2626"/>
+  <!-- Sinister Grin -->
+  <path d="M49 63 Q60 70 71 63 Q60 66 49 63 Z" fill="#ffffff" stroke="#18181b" stroke-width="1.4"/>
+</svg>

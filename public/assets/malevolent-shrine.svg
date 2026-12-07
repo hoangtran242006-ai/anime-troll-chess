@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 180">
+  <defs>
+    <radialGradient id="shrineGlow" cx="50%" cy="60%" r="55%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.9"/>
+      <stop offset="60%" stop-color="#7f1d1d" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#09090b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="100" cy="100" r="88" fill="url(#shrineGlow)"/>
+  <!-- Torii / Demonic Horns Base -->
+  <path d="M22 154 L178 154 L168 168 L32 168 Z" fill="#1c1917" stroke="#dc2626" stroke-width="2"/>
+  <rect x="44" y="138" width="112" height="16" fill="#292524" stroke="#991b1b" stroke-width="2"/>
+  <!-- Pillars -->
+  <rect x="54" y="88" width="14" height="50" fill="#18181b" stroke="#ef4444" stroke-width="1.5"/>
+  <rect x="132" y="88" width="14" height="50" fill="#18181b" stroke="#ef4444" stroke-width="1.5"/>
+  <!-- Central Demonic Mouth / Void -->
+  <path d="M74 138 L74 96 Q100 78 126 96 L126 138 Z" fill="#09090b" stroke="#dc2626" stroke-width="2"/>
+  <!-- Fangs -->
+  <polygon points="80,96 86,108 92,94" fill="#f8fafc"/>
+  <polygon points="108,94 114,108 120,96" fill="#f8fafc"/>
+  <polygon points="86,138 92,126 98,138" fill="#f8fafc"/>
+  <polygon points="102,138 108,126 114,138" fill="#f8fafc"/>
+  <!-- Lower Pagoda Roof with Curved Horns -->
+  <path d="M18 92 Q100 72 182 92 L166 74 Q100 60 34 74 Z" fill="#18181b" stroke="#ef4444" stroke-width="2.5"/>
+  <!-- Upper Pagoda Roof -->
+  <path d="M36 62 Q100 44 164 62 L144 38 Q100 28 56 38 Z" fill="#09090b" stroke="#dc2626" stroke-width="2.5"/>
+  <!-- Roof Skulls Motif -->
+  <circle cx="100" cy="48" r="8" fill="#e2e8f0" stroke="#09090b" stroke-width="1.5"/>
+  <circle cx="97" cy="47" r="2" fill="#dc2626"/>
+  <circle cx="103" cy="47" r="2" fill="#dc2626"/>
+  <circle cx="62" cy="78" r="5" fill="#e2e8f0"/>
+  <circle cx="138" cy="78" r="5" fill="#e2e8f0"/>
+  <!-- Slash Lines -->
+  <line x1="20" y1="30" x2="180" y2="140" stroke="#ffffff" stroke-width="2" opacity="0.75"/>
+  <line x1="180" y1="25" x2="25" y2="145" stroke="#fca5a5" stroke-width="2" opacity="0.75"/>
+</svg>

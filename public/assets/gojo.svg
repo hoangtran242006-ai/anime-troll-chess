@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="gojoAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.95"/>
+      <stop offset="65%" stop-color="#7c3aed" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="gojoHair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="56" fill="url(#gojoAura)" stroke="#a855f7" stroke-width="4"/>
+  <!-- Jujutsu Collar & Shoulders -->
+  <path d="M22 108 C24 85 40 76 60 76 C80 76 96 85 98 108 Z" fill="#0f172a"/>
+  <path d="M36 78 L60 92 L84 78 L80 68 L40 68 Z" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+  <!-- Neck -->
+  <rect x="52" y="64" width="16" height="16" rx="4" fill="#fde4cf"/>
+  <!-- Face -->
+  <path d="M38 44 C38 66 47 75 60 75 C73 75 82 66 82 44 C82 32 72 26 60 26 C48 26 38 32 38 44 Z" fill="#fde4cf"/>
+  <!-- Spiky White Hair -->
+  <path d="M28 45 L22 30 L35 34 L34 16 L48 25 L57 10 L66 24 L80 12 L79 29 L94 22 L88 38 L98 44 L83 47 C78 33 42 33 37 47 Z" fill="url(#gojoHair)" stroke="#94a3b8" stroke-width="1.2" stroke-linejoin="round"/>
+  <!-- Black Blindfold -->
+  <path d="M36 42 Q60 40 84 42 L83 55 Q60 53 37 55 Z" fill="#09090b"/>
+  <!-- Six Eyes Glow through blindfold -->
+  <ellipse cx="49" cy="48" rx="5.5" ry="2.2" fill="#38bdf8" opacity="0.9"/>
+  <ellipse cx="71" cy="48" rx="5.5" ry="2.2" fill="#38bdf8" opacity="0.9"/>
+  <circle cx="49" cy="48" r="1.5" fill="#e0f2fe"/>
+  <circle cx="71" cy="48" r="1.5" fill="#e0f2fe"/>
+  <!-- Smirk -->
+  <path d="M53 64 Q60 68 68 63" fill="none" stroke="#9a6b53" stroke-width="2" stroke-linecap="round"/>
+  <!-- Infinity Purple & Cyan Orbs -->
+  <circle cx="24" cy="24" r="6" fill="#38bdf8" opacity="0.85"/>
+  <circle cx="96" cy="24" r="6" fill="#c026d3" opacity="0.85"/>
+</svg>

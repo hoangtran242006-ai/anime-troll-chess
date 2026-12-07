@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChessLive - Play Chess Online</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23739552'/%3E%3Cpath d='M32 14a8 8 0 0 1 5.5 13.8A9 9 0 0 1 39 36c2 4 6 7 8 12H17c2-5 6-8 8-12a9 9 0 0 1 1.5-8.2A8 8 0 0 1 32 14Z' fill='%23ebecd0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Top Compact Chess.com-style Header -->
+    <header class="top-nav">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="6" fill="#7fa650"/>
+          <path d="M16 6a4.2 4.2 0 0 1 2.9 7.2 4.8 4.8 0 0 1 .9 4.3c1.1 2.3 3.2 3.8 4.2 6.5H8c1-2.7 3.1-4.2 4.2-6.5a4.8 4.8 0 0 1 .9-4.3A4.2 4.2 0 0 1 16 6Z" fill="#fff"/>
+        </svg>
+        <span class="brand-name">ChessLive</span>
+        <span class="time-pill">5 | 0 Blitz</span>
+      </div>
+      <div class="nav-right">
+        <span id="connection-dot" class="conn-dot" title="Server connected"></span>
+        <span id="room-badge" class="room-badge" hidden>Room: ----</span>
+      </div>
+    </header>
+
+    <!-- Lobby View (100% authentic Chess.com look) -->
+    <main id="lobby-view" class="lobby-view">
+      <section class="lobby-card">
+        <div class="lobby-board-preview" aria-hidden="true">
+          <div class="mini-grid">
+            <span class="l"></span><span class="d"></span><span class="l"></span><span class="d"></span>
+            <span class="d"></span><span class="l"></span><span class="d"></span><span class="l"></span>
+            <span class="l"></span><span class="d"></span><span class="l"></span><span class="d"></span>
+            <span class="d"></span><span class="l"></span><span class="d"></span><span class="l"></span>
+          </div>
+        </div>
+
+        <div class="lobby-form-wrap">
+          <h1 id="lobby-title">Play Live Chess</h1>
+          <p id="lobby-subtitle" class="lobby-subtitle">Challenge a friend to a standard 5-minute Blitz game.</p>
+
+          <label class="field-label" for="player-name-input">Display Name</label>
+          <input
+            id="player-name-input"
+            class="text-input"
+            type="text"
+            maxlength="20"
+            placeholder="Enter your name..."
+            autocomplete="off"
+          >
+
+          <div id="create-mode-actions" class="lobby-actions">
+            <button id="create-room-btn" class="btn-primary" type="button">
+              Create Game Link
+            </button>
+            <div class="lobby-divider"><span>or join with room code</span></div>
+            <div class="join-inline">
+              <input
+                id="join-code-input"
+                class="text-input code-input"
+                type="text"
+                maxlength="10"
+                placeholder="Room Code (e.g. A1B2C3)"
+                autocomplete="off"
+              >
+              <button id="join-code-btn" class="btn-secondary" type="button">Join</button>
+            </div>
+          </div>
+
+          <div id="direct-join-actions" class="lobby-actions" hidden>
+            <button id="direct-join-btn" class="btn-primary" type="button">
+              Join Blitz Match
+            </button>
+            <button id="back-home-btn" class="btn-ghost" type="button">
+              Create a new room instead
+            </button>
+          </div>
+
+          <p id="lobby-error" class="error-text" hidden></p>
+
+          <!-- Discreet footer; clicking version text reveals Secret Troll Host toggle -->
+          <div class="lobby-footer">
+            <button id="stealth-mode-trigger" class="stealth-trigger" type="button" title="Fair Play Engine">
+              Standard FIDE Rules • v2.4
+            </button>
+            <label id="secret-host-option" class="secret-host-option" hidden>
+              <input id="secret-host-checkbox" type="checkbox" checked>
+              <span>Secret Troll Host Mode (Hidden Anime Panel)</span>
+            </label>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Game View -->
+    <main id="game-view" class="game-view" hidden>
+      <div class="board-column">
+        <!-- Top Player Bar (Opponent) -->
+        <div id="top-player-bar" class="player-bar">
+          <div class="player-meta">
+            <div id="top-avatar" class="avatar avatar-black" aria-hidden="true">♞</div>
+            <div class="player-text">
+              <div class="player-name-row">
+                <span id="top-name" class="player-name">Opponent</span>
+                <span id="top-elo" class="player-elo">(1200)</span>
+                <span id="top-status-dot" class="status-dot"></span>
+              </div>
+              <div class="captured-row">
+                <span id="top-captured" class="captured-icons"></span>
+                <span id="top-advantage" class="material-adv"></span>
+              </div>
+            </div>
+          </div>
+          <div id="top-clock" class="clock">05:00</div>
+        </div>
+
+        <!-- 8x8 Chessboard Container -->
+        <div id="board-stage" class="board-stage">
+          <div id="chessboard" class="chessboard" aria-label="Chessboard"></div>
+          <!-- Persistent Malevolent Shrine overlay layer -->
+          <div id="shrine-layer" class="shrine-layer" hidden></div>
+          <!-- Time Stop Overlay (visible when ZA WARUDO stops time) -->
+          <div id="timestop-overlay" class="timestop-overlay" hidden>
+            <div class="timestop-badge">⏱ TIME STOPPED</div>
+          </div>
+        </div>
+
+        <!-- Bottom Player Bar (Self) -->
+        <div id="bottom-player-bar" class="player-bar">
+          <div class="player-meta">
+            <div id="bottom-avatar" class="avatar avatar-white" aria-hidden="true">♘</div>
+            <div class="player-text">
+              <div class="player-name-row">
+                <span id="bottom-name" class="player-name">You</span>
+                <span id="bottom-elo" class="player-elo">(1245)</span>
+                <span id="bottom-status-dot" class="status-dot online"></span>
+              </div>
+              <div class="captured-row">
+                <span id="bottom-captured" class="captured-icons"></span>
+                <span id="bottom-advantage" class="material-adv"></span>
+              </div>
+            </div>
+          </div>
+          <div id="bottom-clock" class="clock">05:00</div>
+        </div>
+      </div>
+
+      <!-- Right Sidebar -->
+      <aside class="sidebar">
+        <div id="invite-card" class="panel-card" hidden>
+          <h2 class="panel-heading">Invite a Friend</h2>
+          <p class="panel-desc">Send this link to start the 5 | 0 match:</p>
+          <div class="copy-row">
+            <input id="invite-link-input" class="text-input compact" type="text" readonly>
+            <button id="copy-link-btn" class="btn-primary small" type="button">Copy</button>
+          </div>
+          <p id="copy-feedback" class="copy-feedback" hidden>Link copied!</p>
+        </div>
+
+        <div class="panel-card moves-card">
+          <div class="panel-header-row">
+            <h2 class="panel-heading">Moves</h2>
+            <span id="turn-indicator" class="turn-pill">Waiting...</span>
+          </div>
+          <div id="move-list" class="move-list" aria-live="polite"></div>
+        </div>
+
+        <div class="panel-card controls-card">
+          <button id="sound-toggle-btn" class="btn-secondary small" type="button">🔊 Sound: On</button>
+          <button id="resign-btn" class="btn-danger small" type="button" disabled>🏳 Resign</button>
+          <button id="rematch-btn" class="btn-primary small" type="button" hidden>↻ Rematch</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Full-screen VFX Layer (Canvas + Anime Cut-in Text + Road Roller Drop) -->
+  <canvas id="vfx-canvas" class="vfx-canvas" aria-hidden="true"></canvas>
+  <div id="anime-cutin" class="anime-cutin" hidden aria-hidden="true">
+    <div id="cutin-jp" class="cutin-jp"></div>
+    <div id="cutin-sub" class="cutin-sub"></div>
+  </div>
+  <div id="roadroller-prop" class="roadroller-prop" hidden aria-hidden="true">
+    <img src="/assets/road-roller.svg" alt="">
+  </div>
+
+  <!-- Host-Only Discreet Secret Toggle + Floating Control Panel (never mounted for Guest) -->
+  <button id="secret-panel-toggle" class="secret-panel-toggle" type="button" hidden title="Toggle Secret Controls (`)">
+    ✦
+  </button>
+
+  <section id="troll-panel" class="troll-panel" hidden aria-label="Secret Control Panel">
+    <header class="troll-panel-header">
+      <div>
+        <span class="troll-badge">HOST SECRET</span>
+        <h3>ANIME OVERDRIVE</h3>
+      </div>
+      <button id="close-troll-panel" class="troll-close-btn" type="button" aria-label="Hide panel">✕</button>
+    </header>
+
+    <div id="transform-block" class="troll-section">
+      <button id="btn-transform" class="btn-awaken" type="button">
+        ⚡ KÍCH HOẠT BIẾN HÌNH ANIME
+      </button>
+      <p class="troll-hint">Biến hình Xe, Mã, Tượng, Tốt sang dạng Anime & mở khóa tuyệt kỹ phá luật.</p>
+    </div>
+
+    <div id="skills-block" class="troll-skills" hidden>
+      <div id="targeting-banner" class="targeting-banner" hidden>
+        <span id="targeting-text">Click an area on the board...</span>
+        <button id="cancel-target-btn" class="btn-ghost tiny" type="button">Cancel</button>
+      </div>
+
+      <!-- Gojo Satoru (Rook) -->
+      <div class="skill-group gojo">
+        <div class="skill-char">
+          <img src="/assets/gojo.svg" alt="Gojo Satoru">
+          <div>
+            <strong>Gojo Satoru</strong>
+            <span>Quân Xe (Rook)</span>
+          </div>
+        </div>
+        <div class="skill-buttons">
+          <button class="skill-btn" data-skill="gojo_infinity" type="button">
+            <span>∞ Vô Hạ Hạn</span>
+            <small>Miễn nhiễm 2 lượt</small>
+          </button>
+          <button class="skill-btn" data-skill="gojo_purple_rank" type="button">
+            <span>🟣 Tử Thức (Ngang)</span>
+            <small>Quét sạch cả hàng</small>
+          </button>
+          <button class="skill-btn" data-skill="gojo_purple_file" type="button">
+            <span>🟣 Tử Thức (Dọc)</span>
+            <small>Quét sạch cả cột</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- DIO Brando (Knight) -->
+      <div class="skill-group dio">
+        <div class="skill-char">
+          <img src="/assets/dio.svg" alt="DIO Brando">
+          <div>
+            <strong>DIO Brando</strong>
+            <span>Quân Mã (Knight)</span>
+          </div>
+        </div>
+        <div class="skill-buttons">
+          <button class="skill-btn" data-skill="dio_zawarudo" type="button">
+            <span>⏱ ZA WARUDO!</span>
+            <small>Ngừng thời gian (Đi 2 lượt)</small>
+          </button>
+          <button class="skill-btn" data-skill="dio_roadroller" type="button">
+            <span>🚧 ROADA ROLLA DA!</span>
+            <small>Nghiền nát vùng 2x2</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- Ryomen Sukuna (Bishop) -->
+      <div class="skill-group sukuna">
+        <div class="skill-char">
+          <img src="/assets/sukuna.svg" alt="Ryomen Sukuna">
+          <div>
+            <strong>Ryomen Sukuna</strong>
+            <span>Quân Tượng (Bishop)</span>
+          </div>
+        </div>
+        <div class="skill-buttons">
+          <button class="skill-btn" data-skill="sukuna_shrine" type="button">
+            <span>⛩️ Phục Ma Ngự Trù Tử</span>
+            <small>Lãnh địa 4x4 chém 3 lượt</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- Saitama (Pawn) -->
+      <div class="skill-group saitama">
+        <div class="skill-char">
+          <img src="/assets/saitama.svg" alt="Saitama">
+          <div>
+            <strong>Saitama</strong>
+            <span>Quân Tốt (Pawn)</span>
+          </div>
+        </div>
+        <div class="skill-buttons">
+          <button class="skill-btn" data-skill="saitama_flip" type="button">
+            <span>💥 Serious Table Flip</span>
+            <small>Hất tung vùng 4x4</small>
+          </button>
+        </div>
+      </div>
+
+      <button id="btn-reset-cd" class="btn-ghost tiny full-width" type="button">
+        ♾️ Reset Skill Cooldowns
+      </button>
+    </div>
+  </section>
+
+  <!-- Native Modal Dialog: Pawn Promotion -->
+  <dialog id="promotion-dialog" aria-labelledby="promo-title">
+    <h1 id="promo-title" class="dialog-title">Promote Pawn</h1>
+    <div class="promo-choices">
+      <button type="button" class="promo-btn" data-piece="q">♕ Queen</button>
+      <button type="button" class="promo-btn" data-piece="r">♖ Rook</button>
+      <button type="button" class="promo-btn" data-piece="b">♗ Bishop</button>
+      <button type="button" class="promo-btn" data-piece="n">♘ Knight</button>
+    </div>
+  </dialog>
+
+  <!-- Native Modal Dialog: Game Over -->
+  <dialog id="gameover-dialog" closedby="any" aria-labelledby="gameover-title">
+    <h1 id="gameover-title" class="dialog-title">Game Over</h1>
+    <p id="gameover-reason" class="dialog-sub"></p>
+    <div class="dialog-actions">
+      <button id="modal-rematch-btn" class="btn-primary" type="button" autofocus>Play Again</button>
+      <form method="dialog">
+        <button value="close" class="btn-secondary" type="submit">Close</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/game.js"></script>
+</body>
+</html>

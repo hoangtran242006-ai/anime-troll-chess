@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="saitamaAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.95"/>
+      <stop offset="65%" stop-color="#ea580c" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#431407" stop-opacity="1"/>
+    </radialGradient>
+    <radialGradient id="baldHead" cx="42%" cy="32%" r="60%">
+      <stop offset="0%" stop-color="#fff7ed"/>
+      <stop offset="45%" stop-color="#fed7aa"/>
+      <stop offset="100%" stop-color="#fdba74"/>
+    </radialGradient>
+  </defs>
+  <circle cx="60" cy="60" r="56" fill="url(#saitamaAura)" stroke="#f97316" stroke-width="4"/>
+  <!-- White Cape & Yellow Hero Suit -->
+  <path d="M18 108 L28 76 L92 76 L102 108 Z" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <path d="M30 108 C32 86 44 76 60 76 C76 76 88 86 90 108 Z" fill="#eab308"/>
+  <path d="M51 77 L60 95 L69 77 Z" fill="#f8fafc"/>
+  <!-- Red Cape Clasps -->
+  <circle cx="38" cy="83" r="5" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.2"/>
+  <circle cx="82" cy="83" r="5" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.2"/>
+  <!-- Neck -->
+  <rect x="52" y="65" width="16" height="14" rx="4" fill="#fed7aa"/>
+  <!-- Iconic Shiny Bald Egg Head -->
+  <ellipse cx="60" cy="45" rx="22" ry="27" fill="url(#baldHead)" stroke="#c2410c" stroke-width="1.4"/>
+  <!-- Head Glint Star -->
+  <path d="M48 25 L50 30 L55 32 L50 34 L48 39 L46 34 L41 32 L46 30 Z" fill="#ffffff" opacity="0.95"/>
+  <!-- Serious-Deadpan Eyes & Brows -->
+  <path d="M44 41 L54 42" stroke="#18181b" stroke-width="2" stroke-linecap="round"/>
+  <path d="M76 41 L66 42" stroke="#18181b" stroke-width="2" stroke-linecap="round"/>
+  <ellipse cx="49" cy="46" rx="4.2" ry="2.8" fill="#ffffff" stroke="#18181b" stroke-width="1.4"/>
+  <ellipse cx="71" cy="46" rx="4.2" ry="2.8" fill="#ffffff" stroke="#18181b" stroke-width="1.4"/>
+  <circle cx="49" cy="46" r="1.4" fill="#18181b"/>
+  <circle cx="71" cy="46" r="1.4" fill="#18181b"/>
+  <!-- Nose & Mouth -->
+  <path d="M59 51 L60 55 L58 56" fill="none" stroke="#9a3412" stroke-width="1.4" stroke-linecap="round"/>
+  <line x1="54" y1="62" x2="66" y2="62" stroke="#18181b" stroke-width="1.8" stroke-linecap="round"/>
+</svg>
